@@ -531,15 +531,12 @@ export function buildWorldEvents(
   const wCar = new THREE.Group();
   wCar.position.set(-22, 0.55, -mhD / 2 - 9.5);
   wCar.rotation.y = Math.PI / 2;
-  wCar.add(
-    new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.85, 4.4), whiteMat),
-    Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.62, 2.2), steelMat), {
-      position: new THREE.Vector3(0, 0.65, 0.15),
-    }),
-    Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, 1.2), marigoldMat), {
-      position: new THREE.Vector3(0, 0.48, -1.4),
-    })
-  );
+  const wCarBody = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.85, 4.4), whiteMat);
+  const wCarCabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.62, 2.2), steelMat);
+  wCarCabin.position.set(0, 0.65, 0.15);
+  const wCarGarland = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, 1.2), marigoldMat);
+  wCarGarland.position.set(0, 0.48, -1.4);
+  wCar.add(wCarBody, wCarCabin, wCarGarland);
   mh.add(wCar);
 
   // Wedding hall outer wall colliders (leaving wide front opening walkable!)
