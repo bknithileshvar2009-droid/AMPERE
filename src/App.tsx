@@ -1,0 +1,736 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  Camera,
+  Cloud,
+  CloudRain,
+  Fuel,
+  MessageCircle,
+  Pause,
+  PlaneLanding,
+  PlaneTakeoff,
+  Play,
+  Repeat,
+  RotateCcw,
+  RotateCw,
+  ShieldAlert,
+  Sun,
+  Volume2,
+  VolumeX,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { GaragePanel } from './components/GaragePanel';
+import { MiniMap } from './components/MiniMap';
+import { PauseModal } from './components/PauseModal';
+import { SpeedCluster } from './components/SpeedCluster';
+import { TouchControls } from './components/TouchControls';
+import { SkylineEngine } from './game/engine';
+import { HudSnapshot, MapMarker } from './game/types';
+
+export default function App() {
+  const canvasHostRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<SkylineEngine | null>(null);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [markers, setMarkers] = useState<MapMarker[]>([]);
+
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const engine = new SkylineEngine(
+      host,
+      (snap) => setHud(snap),
+      (nextMarkers) => setMarkers(nextMarkers)
+    );
+    engineRef.current = engine;
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const handleStartPlay = () => {
+    try {
+      const ori = (screen as unknown as { orientation?: { lock?: (m: string) => Promise<void> } }).orientation;
+      ori?.lock?.('landscape').catch(() => {});
+    } catch {
+      // Orientation lock optional on desktop browsers
+    }
+    engineRef.current?.startPlay();
+  };
+
+  const phase = hud?.phase ?? 'loading';
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#070a10] text-slate-100">
+      {/* Isolated WebGL canvas host */}
+      <div ref={canvasHostRef} className="absolute inset-0 w-full h-full" />
+
+      {/* Strict Portrait Rotation Gate for mobile/narrow vertical screens */}
+      <div
+        className="portrait-lock-overlay fixed inset-0 z-[60] flex-col items-center justify-center p-6 text-center"
+        style={{ backgroundColor: '#070a10' }}
+      >
+        <div className="w-16 h-16 rounded-2xl border border-amber-400/50 flex items-center justify-center mb-4 bg-amber-500/10">
+          <RotateCw className="w-8 h-8 text-amber-300" />
+        </div>
+        <h2 className="font-display text-2xl font-bold text-white tracking-wider">
+          Rotate to Landscape
+        </h2>
+        <p className="text-sm text-slate-300 max-w-xs mt-2 leading-relaxed">
+          SKYLINE Indian Open World is designed for horizontal 16:9 landscape gameplay with steering on the left and drive, lift &amp; boost on the right.
+        </p>
+      </div>
+
+      {/* Subtle damage vignette flash */}
+      {hud && hud.damageFlash > 0.02 && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10"
+          style={{
+            background: `radial-gradient(circle, rgba(220,38,38,0) 58%, rgba(220,38,38,${
+              hud.damageFlash * 0.42
+            }) 100%)`,
+          }}
+        />
+      )}
+
+      {/* 1. Cinematic Loading Screen */}
+      {phase === 'loading' && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070a10] px-6">
+          <svg
+            viewBox="0 0 360 68"
+            className="w-[260px] sm:w-[320px] mb-3"
+            aria-label="SKYLINE"
+          >
+            <g fill="none" stroke="currentColor" strokeWidth="1.5" className="text-sky-400/70">
+              <path d="M18 52 L18 32 L30 22 L42 32 L42 52" />
+              <line x1="30" y1="10" x2="30" y2="22" />
+              <line x1="10" y1="52" x2="350" y2="52" strokeOpacity="0.35" />
+            </g>
+            <text
+              x="56"
+              y="44"
+              fill="#f8fafc"
+              fontFamily="Oxanium, sans-serif"
+              fontSize="40"
+              fontWeight="700"
+              letterSpacing="6"
+            >
+              SKYLINE
+            </text>
+          </svg>
+          <p className="text-xs tracking-[0.28em] uppercase text-sky-300/80 mb-7">
+            Flying City
+          </p>
+
+          <div className="w-64 h-1 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-sky-400 transition-all duration-200"
+              style={{ width: `${hud?.loadingProgress ?? 8}%` }}
+            />
+          </div>
+          <p className="text-xs text-slate-400 mt-3 tabular-nums">
+            {hud?.loadingLabel ?? 'Initializing engine'} · {hud?.loadingProgress ?? 8}%
+          </p>
+        </div>
+      )}
+
+      {/* 2. Title Screen */}
+      {phase === 'title' && hud && (
+        <div className="landscape-hud-root pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10">
+          <div
+            className="pointer-events-none fixed inset-0 -z-10"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(6,10,18,0.58) 0%, rgba(6,10,18,0.08) 42%, rgba(6,10,18,0.68) 100%)',
+            }}
+          />
+
+          <div className="flex items-start justify-between">
+            <div>
+              <svg
+                viewBox="0 0 380 76"
+                className="w-[240px] sm:w-[340px]"
+                aria-label="SKYLINE"
+              >
+                <g fill="none" stroke="#f59e0b" strokeWidth="2">
+                  <path d="M12 58 L12 30 L26 16 L40 30 L40 58" />
+                  <line x1="26" y1="4" x2="26" y2="16" />
+                  <line x1="4" y1="58" x2="372" y2="58" stroke="rgba(226,232,240,0.35)" strokeWidth="1.2" />
+                </g>
+                <text
+                  x="56"
+                  y="48"
+                  fill="#ffffff"
+                  fontFamily="Oxanium, sans-serif"
+                  fontSize="44"
+                  fontWeight="700"
+                  letterSpacing="7"
+                >
+                  SKYLINE
+                </text>
+              </svg>
+              <div className="text-xs sm:text-sm tracking-[0.26em] uppercase text-amber-200/90 mt-1 pl-1">
+                Indian Living City
+              </div>
+            </div>
+
+            <div className="text-right text-xs text-slate-200/85 hidden sm:block tabular-nums">
+              <div>Aether S9 Electric · 16:9 Landscape</div>
+              <div className="text-slate-300 mt-0.5">
+                {Math.round(hud.fuelL)}L Fuel · {hud.credits} CR
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-start gap-4">
+            <div className="pointer-events-auto flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleStartPlay}
+                className="flex items-center gap-2.5 px-8 py-3.5 rounded-xl bg-amber-400 text-slate-950 font-display text-base font-bold tracking-widest hover:bg-amber-300 active:scale-[0.98] transition-all whitespace-nowrap cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>PLAY</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.openGarage()}
+                className="flex items-center gap-2 px-5 py-3.5 rounded-xl border border-white/25 text-white font-medium text-sm hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                style={{ backgroundColor: 'rgba(10, 15, 25, 0.72)' }}
+              >
+                <Wrench className="w-4 h-4 text-sky-300" />
+                <span>Garage</span>
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300/85 tracking-wide">
+              WASD Drive · Space Lift · Shift Boost · L Land · F Mode · E Refuel · C Cam · Esc Pause
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Active In-Game HUD */}
+      {phase === 'playing' && hud && (
+        <div className="landscape-hud-root">
+          <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-5">
+            {/* Top perimeter strip */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex flex-col items-center gap-1.5">
+                  <MiniMap
+                    playerX={hud.playerX}
+                    playerZ={hud.playerZ}
+                    headingRad={hud.headingRad}
+                    markers={markers}
+                    checkpointX={hud.nextCheckpointX}
+                    checkpointZ={hud.nextCheckpointZ}
+                    size={hud.showTouchControls ? 104 : 130}
+                  />
+                  <div
+                    className="px-2.5 py-0.5 rounded-lg border border-white/10 text-[10px] font-medium text-slate-200 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.8)' }}
+                  >
+                    {hud.districtName} · {hud.police.speedLimitKmh} km/h
+                  </div>
+                </div>
+                {hud.showTouchControls && (
+                  <SpeedCluster
+                    speedKmh={hud.speedKmh}
+                    altitudeM={hud.altitudeM}
+                    fuelL={hud.fuelL}
+                    fuelCapacityL={hud.fuelCapacityL}
+                    fuelPct={hud.fuelPct}
+                    lowFuelWarning={hud.lowFuelWarning}
+                    isRefueling={hud.isRefueling}
+                    integrity={hud.integrity}
+                    mode={hud.mode}
+                    boostActive={hud.boostActive}
+                    compact
+                  />
+                )}
+              </div>
+
+              {/* Top-center: Mission status, Low Fuel Warning, Banners */}
+              <div className="flex flex-col items-center gap-1.5 text-center max-w-sm">
+                {hud.police.wanted && (
+                  <div
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-blue-400/60 text-xs font-semibold text-blue-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(15, 28, 72, 0.92)' }}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
+                    <span>{hud.police.reason} · Fine {hud.police.fineAmount} CR</span>
+                  </div>
+                )}
+
+                {hud.lowFuelWarning && !hud.isRefueling && (
+                  <div
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-rose-500/60 text-xs font-semibold text-rose-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(69, 10, 18, 0.88)' }}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                    <span>
+                      {hud.fuelEmpty ? 'FUEL EMPTY' : `LOW FUEL · ${hud.fuelPct}%`}
+                    </span>
+                    {hud.nearestFuelDist !== null && (
+                      <span className="font-display tabular-nums text-amber-300 ml-1">
+                        · Station {hud.nearestFuelDist}m
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {hud.fullTankNotice && (
+                  <div
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-emerald-400/60 text-xs font-semibold text-emerald-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(6, 52, 36, 0.9)' }}
+                  >
+                    <Fuel className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>TANK FULL · 600 / 600 L</span>
+                  </div>
+                )}
+
+                {hud.checkpointTotal > 0 && (
+                  <div
+                    className="px-3.5 py-1.5 rounded-xl border border-white/15 text-xs text-slate-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  >
+                    <span className="font-semibold text-sky-300">{hud.missionName}</span>
+                    <span className="mx-1.5 text-slate-500">·</span>
+                    <span className="tabular-nums">
+                      {hud.checkpointIndex + 1}/{hud.checkpointTotal}
+                    </span>
+                    {hud.nextCheckpointDist !== null && (
+                      <>
+                        <span className="mx-1.5 text-slate-500">·</span>
+                        <span className="font-display tabular-nums text-amber-300">
+                          {hud.nextCheckpointDist}m
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {hud.isOnPad && (
+                  <div
+                    className="px-3 py-1 rounded-lg border border-emerald-400/40 text-[11px] font-medium text-emerald-200 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(6, 46, 34, 0.78)' }}
+                  >
+                    {hud.padName} · Hull Repair Active
+                  </div>
+                )}
+
+                {hud.missionBanner && (
+                  <div
+                    className="px-3.5 py-1.5 rounded-xl border border-sky-400/35 text-xs font-medium text-white whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(8, 18, 32, 0.86)' }}
+                  >
+                    {hud.missionBanner}
+                  </div>
+                )}
+              </div>
+
+              {/* Top-right: Utility icon actions */}
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  title="Switch Camera (C)"
+                  onClick={() => engineRef.current?.toggleCamera()}
+                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  aria-label="Switch Camera"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Cycle Weather"
+                  onClick={() => engineRef.current?.cycleWeather()}
+                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  aria-label="Cycle Weather"
+                >
+                  {hud.weather === 'clear' ? (
+                    <Sun className="w-4 h-4 text-amber-300" />
+                  ) : hud.weather === 'cloudy' ? (
+                    <Cloud className="w-4 h-4 text-slate-300" />
+                  ) : (
+                    <CloudRain className="w-4 h-4 text-sky-300" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  title="Mute Audio (M)"
+                  onClick={() => engineRef.current?.toggleMute()}
+                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  aria-label="Toggle Mute"
+                >
+                  {hud.muted ? (
+                    <VolumeX className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  title="Garage (G)"
+                  onClick={() => engineRef.current?.openGarage()}
+                  className="hidden sm:flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  aria-label="Open Garage"
+                >
+                  <Wrench className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Pause (Esc)"
+                  onClick={() => engineRef.current?.setPhase('paused')}
+                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  aria-label="Pause"
+                >
+                  <Pause className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Center-Bottom interactive Business Interior Drawer */}
+            {hud.openBusiness && (
+              <div
+                className="pointer-events-auto mx-auto mb-24 w-[min(420px,92vw)] rounded-2xl border border-sky-400/45 p-4 text-left"
+                style={{ backgroundColor: 'rgba(10, 16, 28, 0.95)' }}
+              >
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                      <Building2 className="w-4 h-4 text-sky-400" />
+                      <span>{hud.openBusiness.name}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {hud.openBusiness.subtitle} · {hud.openBusiness.district}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.closeBusinessPanel()}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                    aria-label="Close building"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-300 border-b border-white/10 pb-2 mb-2.5">
+                  {hud.openBusiness.interiorTheme}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {hud.openBusiness.actions.map((act) => (
+                    <button
+                      key={act.id}
+                      type="button"
+                      onClick={() => engineRef.current?.performBusinessAction(act.id)}
+                      className="flex flex-col items-start p-2.5 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-sky-500/20 hover:border-sky-400/50 transition-colors cursor-pointer text-left"
+                    >
+                      <span className="text-xs font-semibold text-white">{act.label}</span>
+                      <span className="text-[10px] text-amber-300 mt-0.5 tabular-nums">
+                        {act.cost > 0 ? `${act.cost} CR · ` : 'Free · '}
+                        {act.effectLabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {hud.businessFeedback && (
+                  <p className="mt-2.5 text-xs font-medium text-emerald-300">{hud.businessFeedback}</p>
+                )}
+              </div>
+            )}
+
+            {/* Center-Bottom interactive NPC Social Dialogue Panel */}
+            {hud.activeNpc && !hud.openBusiness && (
+              <div
+                className="pointer-events-auto mx-auto mb-24 w-[min(420px,92vw)] rounded-2xl border border-amber-400/45 p-4 text-left"
+                style={{ backgroundColor: 'rgba(12, 16, 26, 0.95)' }}
+              >
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                      <MessageCircle className="w-4 h-4 text-amber-400" />
+                      <span>{hud.activeNpc.profile.name}</span>
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
+                        {hud.activeNpc.relationLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5 capitalize">
+                      {hud.activeNpc.profile.roleLabel} · {hud.activeNpc.profile.district}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.closeNpcDialog()}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                    aria-label="Close dialogue"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-xs text-slate-200 leading-relaxed mb-2">
+                  {hud.activeNpc.lastReply ?? `"${hud.activeNpc.profile.greeting}"`}
+                </p>
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="text-[10px] text-slate-400">Friendship</span>
+                  <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 rounded-full"
+                      style={{ width: `${hud.activeNpc.friendship}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] tabular-nums text-emerald-300">{hud.activeNpc.friendship}%</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.performNpcAction('greet')}
+                    className="py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white cursor-pointer"
+                  >
+                    Greet
+                  </button>
+                  {hud.activeNpc.profile.role === 'assistance' ? (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.performNpcAction('support')}
+                      className="py-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-medium text-amber-100 cursor-pointer"
+                    >
+                      Share Meal (-20)
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.performNpcAction('network')}
+                      className="py-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-100 cursor-pointer"
+                    >
+                      Network +25
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.performNpcAction('tip')}
+                    className="py-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-medium text-sky-100 cursor-pointer"
+                  >
+                    Ask Tip
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Center-Bottom interactive REFUEL prompt when stopped at a Fuel Station! */}
+            {hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.openBusiness && !hud.activeNpc && (
+              <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-amber-400/60"
+                style={{ backgroundColor: 'rgba(12, 18, 28, 0.92)' }}
+              >
+                <Fuel className="w-5 h-5 text-amber-400 shrink-0" />
+                <div className="text-left">
+                  <div className="text-xs font-semibold text-white whitespace-nowrap">
+                    {hud.nearStationName} · ${hud.nearStationPrice.toFixed(2)}/L
+                  </div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <div className="w-28 h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${hud.fuelPct}%`,
+                          backgroundColor: hud.isRefueling ? '#34d399' : '#f59e0b',
+                        }}
+                      />
+                    </div>
+                    <span className="font-display text-[11px] font-semibold text-amber-300 tabular-nums whitespace-nowrap">
+                      {Math.round(hud.fuelL)}/{hud.fuelCapacityL}L
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleRefuel()}
+                  className={`px-4 py-2 rounded-xl font-display text-xs font-bold tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                    hud.isRefueling
+                      ? 'bg-rose-500 text-white hover:bg-rose-400'
+                      : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  }`}
+                >
+                  {hud.isRefueling ? 'STOP REFUEL' : 'REFUEL (E)'}
+                </button>
+              </div>
+            )}
+
+            {/* Compact Enter Business / Talk NPC quick prompt */}
+            {!hud.openBusiness && !hud.activeNpc && !(hud.nearStationId && (hud.canRefuel || hud.isRefueling)) && (hud.nearBusiness || hud.nearNpc) && (
+              <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex items-center gap-2">
+                {hud.nearBusiness && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.openBusinessPanel()}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-sky-400/60 text-xs font-semibold text-white hover:bg-sky-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                    style={{ backgroundColor: 'rgba(10, 24, 42, 0.9)' }}
+                  >
+                    <Building2 className="w-4 h-4 text-sky-300" />
+                    <span>Enter {hud.nearBusiness.name} (E)</span>
+                  </button>
+                )}
+                {hud.nearNpc && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.interactWithNearestNpc()}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-amber-400/60 text-xs font-semibold text-white hover:bg-amber-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                    style={{ backgroundColor: 'rgba(32, 24, 10, 0.9)' }}
+                  >
+                    <MessageCircle className="w-4 h-4 text-amber-300" />
+                    <span>Talk · {hud.nearNpc.name} (E)</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Bottom strip (desktop mode actions + speedometer when touch controls are off) */}
+            {!hud.showTouchControls && (
+              <div className="flex items-end justify-between">
+                <div className="pointer-events-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.cycleMode()}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/15 text-xs font-medium text-slate-100 hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  >
+                    <Repeat className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Mode (F)</span>
+                  </button>
+
+                  {hud.mode === 'drive' ? (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.triggerTakeOff()}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sky-400/50 text-xs font-semibold text-sky-100 hover:bg-sky-500/25 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(10, 48, 72, 0.78)' }}
+                    >
+                      <PlaneTakeoff className="w-3.5 h-3.5" />
+                      <span>Take Off (T)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.triggerLand()}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400/50 text-xs font-semibold text-amber-100 hover:bg-amber-500/25 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(92, 56, 8, 0.78)' }}
+                    >
+                      <PlaneLanding className="w-3.5 h-3.5" />
+                      <span>Land (L)</span>
+                    </button>
+                  )}
+
+                  {hud.fpsWarning && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.applyQuality('low')}
+                      className="px-2.5 py-2 rounded-xl border border-amber-400/40 text-[11px] text-amber-200 whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(42, 28, 6, 0.85)' }}
+                    >
+                      Switch to Low Graphics
+                    </button>
+                  )}
+                </div>
+
+                <SpeedCluster
+                  speedKmh={hud.speedKmh}
+                  altitudeM={hud.altitudeM}
+                  fuelL={hud.fuelL}
+                  fuelCapacityL={hud.fuelCapacityL}
+                  fuelPct={hud.fuelPct}
+                  lowFuelWarning={hud.lowFuelWarning}
+                  isRefueling={hud.isRefueling}
+                  integrity={hud.integrity}
+                  mode={hud.mode}
+                  boostActive={hud.boostActive}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Touchscreen Landscape Controls */}
+          {hud.showTouchControls && (
+            <TouchControls
+              mode={hud.mode}
+              onSteer={(val) => engineRef.current?.setTouchInput({ touchSteer: val })}
+              onThrottle={(val) => engineRef.current?.setTouchInput({ touchThrottle: val })}
+              onReverse={(val) => engineRef.current?.setTouchInput({ touchReverse: val })}
+              onBrake={(val) => engineRef.current?.setTouchInput({ touchBrake: val })}
+              onAltitude={(val) => engineRef.current?.setTouchInput({ touchAltitude: val })}
+              onBoost={(active) => engineRef.current?.setTouchInput({ touchBoost: active })}
+              onLand={() => engineRef.current?.triggerLand()}
+              onSwitchMode={() => engineRef.current?.cycleMode()}
+              onSwitchCamera={() => engineRef.current?.toggleCamera()}
+            />
+          )}
+
+          {/* Wrecked Repair Overlay */}
+          {hud.isWrecked && (
+            <div
+              className="fixed inset-0 z-30 flex items-center justify-center p-4"
+              style={{ backgroundColor: 'rgba(10, 8, 12, 0.72)' }}
+            >
+              <div
+                className="rounded-2xl border border-rose-500/40 p-6 text-center max-w-xs"
+                style={{ backgroundColor: 'rgba(16, 12, 18, 0.96)' }}
+              >
+                <h3 className="font-display text-xl font-bold text-white">Vehicle Disabled</h3>
+                <p className="text-xs text-slate-300 mt-2">
+                  Hull integrity reached 0%. Repair to return to Midtown Boulevard.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.repairAndResetVehicle()}
+                  className="mt-4 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-semibold text-sm hover:bg-sky-400 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Repair Vehicle</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. Vehicle Garage */}
+      {phase === 'garage' && hud && (
+        <GaragePanel
+          credits={hud.credits}
+          vehicle={hud.vehicle}
+          onUpdate={(patch) => engineRef.current?.updateVehicleCustomization(patch)}
+          onUpgrade={(stat) => engineRef.current?.upgradeStat(stat)}
+          onClose={() => engineRef.current?.setPhase('playing')}
+        />
+      )}
+
+      {/* 5. Pause Menu & Settings */}
+      {phase === 'paused' && hud && (
+        <PauseModal
+          hud={hud}
+          onResume={() => engineRef.current?.setPhase('playing')}
+          onStartMission={(id) => engineRef.current?.startMission(id)}
+          onOpenGarage={() => engineRef.current?.openGarage()}
+          onSetQuality={(q) => engineRef.current?.applyQuality(q)}
+          onSetWeather={(w) => engineRef.current?.setWeather(w)}
+          onSetTime={(h) => engineRef.current?.setTimeOfDay(h)}
+          onSetAutoCycle={(e) => engineRef.current?.setAutoCycleTime(e)}
+          onSetTouchControls={(e) => engineRef.current?.setShowTouchControls(e)}
+          onSetCameraDistance={(d) => engineRef.current?.setCameraDistance(d)}
+          onRepairReset={() => engineRef.current?.repairAndResetVehicle()}
+          onResetProgress={() => engineRef.current?.resetProgress()}
+        />
+      )}
+    </div>
+  );
+}
