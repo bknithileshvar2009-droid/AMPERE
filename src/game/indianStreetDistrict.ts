@@ -279,26 +279,65 @@ export function buildIndianStreetDistrict(
 
     // Street-level authentic Indian stall props right in front of each shop!
     if (spec.kind === 'tea') {
-      // Roadside Tea Kadai wooden counter, brass tea boiler samovar, tea glasses & bench!
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 1.1), woodMat);
-      counter.position.set(-1.5, 0.52, d / 2 + 3.2);
-      const urn = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.95, 10), brassMat);
-      urn.position.set(-2.3, 1.5, d / 2 + 3.2);
-      bg.add(counter, urn);
+      // Authentic Tamil Nadu Tea Kadai: vibhuti-striped copper samovar, milk boiler, glass snack case, blue fridge & plastic stools!
+      const copperMat = reg(new THREE.MeshStandardMaterial({ color: 0xb86b3a, roughness: 0.34, metalness: 0.78 }));
+      const steelMat = reg(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 }));
+      const redStoolMat = reg(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 }));
+      const fridgeBlueMat = reg(new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.35, metalness: 0.25 }));
+
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.05, 1.25), woodMat);
+      counter.position.set(-1.3, 0.52, d / 2 + 3.15);
+      // Iconic copper tea samovar boiler
+      const urn = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.05, 12), copperMat);
+      urn.position.set(-2.4, 1.56, d / 2 + 3.15);
+      const urnLid = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.14, 10), copperMat);
+      urnLid.position.set(-2.4, 2.14, d / 2 + 3.15);
+      // Three white vibhuti stripes on front of copper samovar
+      for (let st = 0; st < 3; st++) {
+        const vib = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.035, 0.04), whiteSignMat);
+        vib.position.set(-2.4, 1.65 - st * 0.09, d / 2 + 3.5);
+        bg.add(vib);
+      }
+      // Gleaming stainless steel milk boiler beside copper urn
+      const milkPot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.72, 10), steelMat);
+      milkPot.position.set(-1.55, 1.4, d / 2 + 3.1);
+      // Glass snack display box (bun butter jam, puffs, vadas)
+      const snackGlass = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.65), windowGlassMat);
+      snackGlass.position.set(-0.35, 1.38, d / 2 + 3.12);
+      const snackTray = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.48), fruitOrangeMat);
+      snackTray.position.set(-0.35, 1.2, d / 2 + 3.12);
+      // Blue cold beverage display fridge at side of shopfront
+      const fridge = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.25, 0.85), fridgeBlueMat);
+      fridge.position.set(2.4, 1.15, d / 2 + 2.2);
+      const fridgeDoor = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 1.55), windowGlassMat);
+      fridgeDoor.position.set(2.4, 1.35, d / 2 + 2.64);
+      // Hanging aluminium kettles under awning
+      for (const kx of [-2.9, -2.0]) {
+        const kBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.24, 8), steelMat);
+        kBody.position.set(kx, 2.95, d / 2 + 2.45);
+        bg.add(kBody);
+      }
+      bg.add(counter, urn, urnLid, milkPot, snackGlass, snackTray, fridge, fridgeDoor);
+
       // Row of miniature tea glasses
       for (let g = 0; g < 5; g++) {
-        const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.16, 6), windowGlassMat);
-        glass.position.set(-1.4 + g * 0.25, 1.14, d / 2 + 3.0);
+        const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.16, 6), windowGlassMat);
+        glass.position.set(-1.3 + g * 0.2, 1.14, d / 2 + 2.82);
         bg.add(glass);
       }
-      // Customer wooden bench
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.48, 0.55), woodMat);
-      bench.position.set(2.4, 0.24, d / 2 + 3.5);
-      bg.add(bench);
-      // Hanging banana bunch
+      // Classic red & blue roadside plastic stools
+      for (let s = 0; s < 2; s++) {
+        const stool = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.46, 0.46),
+          s === 0 ? redStoolMat : blueBinMat
+        );
+        stool.position.set(1.6 + s * 0.9, 0.23, d / 2 + 3.85);
+        bg.add(stool);
+      }
+      // Hanging yellow banana bunch
       const banana = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.95, 7), fruitYellowMat);
       banana.rotation.x = Math.PI;
-      banana.position.set(-3.2, 2.7, d / 2 + 2.6);
+      banana.position.set(-3.3, 2.75, d / 2 + 2.55);
       bg.add(banana);
     } else if (spec.kind === 'fruits' || spec.kind === 'veggies') {
       // Wooden pushcart with spoked wheels & colourful piles of produce!

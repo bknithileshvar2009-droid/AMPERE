@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   Building2,
   Camera,
   Cloud,
   CloudRain,
+  Footprints,
   Fuel,
   MessageCircle,
   Pause,
@@ -209,7 +211,7 @@ export default function App() {
             </div>
 
             <p className="text-xs text-slate-300/85 tracking-wide">
-              WASD Drive · Space Lift · Shift Boost · L Land · F Mode · E Refuel · C Cam · Esc Pause
+              WASD Drive/Walk · V Enter/Exit · B Bell · Space Lift · Shift Boost · E Interact · C Cam · Esc Pause
             </p>
           </div>
         </div>
@@ -450,20 +452,25 @@ export default function App() {
               </div>
             )}
 
-            {/* Center-Bottom interactive NPC Social Dialogue Panel */}
+            {/* Center-Bottom interactive Bilingual Tamil & English NPC Dialogue Panel */}
             {hud.activeNpc && !hud.openBusiness && (
               <div
-                className="pointer-events-auto mx-auto mb-24 w-[min(420px,92vw)] rounded-2xl border border-amber-400/45 p-4 text-left"
-                style={{ backgroundColor: 'rgba(12, 16, 26, 0.95)' }}
+                className="pointer-events-auto mx-auto mb-24 w-[min(440px,92vw)] rounded-2xl border border-amber-400/45 p-4 text-left"
+                style={{ backgroundColor: 'rgba(12, 16, 26, 0.96)' }}
               >
                 <div className="flex items-start justify-between gap-2 mb-2">
                   <div>
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-white">
                       <MessageCircle className="w-4 h-4 text-amber-400" />
                       <span>{hud.activeNpc.profile.name}</span>
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
                         {hud.activeNpc.relationLabel}
                       </span>
+                      {hud.activeNpc.memoryNote && (
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200">
+                          {hud.activeNpc.memoryNote}
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-slate-400 mt-0.5 capitalize">
                       {hud.activeNpc.profile.roleLabel} · {hud.activeNpc.profile.district}
@@ -478,6 +485,11 @@ export default function App() {
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+                {hud.activeNpc.tamilLine && (
+                  <p className="text-xs font-medium text-amber-200/95 mb-1">
+                    {hud.activeNpc.tamilLine}
+                  </p>
+                )}
                 <p className="text-xs text-slate-200 leading-relaxed mb-2">
                   {hud.activeNpc.lastReply ?? `"${hud.activeNpc.profile.greeting}"`}
                 </p>
@@ -491,44 +503,40 @@ export default function App() {
                   </div>
                   <span className="text-[10px] tabular-nums text-emerald-300">{hud.activeNpc.friendship}%</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.performNpcAction('greet')}
-                    className="py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-white cursor-pointer"
-                  >
-                    Greet
-                  </button>
-                  {hud.activeNpc.profile.role === 'assistance' ? (
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.performNpcAction('support')}
-                      className="py-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-medium text-amber-100 cursor-pointer"
-                    >
-                      Share Meal (-20)
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.performNpcAction('network')}
-                      className="py-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-100 cursor-pointer"
-                    >
-                      Network +25
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.performNpcAction('tip')}
-                    className="py-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-medium text-sky-100 cursor-pointer"
-                  >
-                    Ask Tip
-                  </button>
+                <div className="grid grid-cols-2 gap-2">
+                  {hud.activeNpc.choices.map((ch) => {
+                    const toneCls =
+                      ch.tone === 'bargain'
+                        ? 'border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100'
+                        : ch.tone === 'buy'
+                        ? 'border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100'
+                        : ch.tone === 'temple'
+                        ? 'border-orange-400/50 bg-orange-500/15 hover:bg-orange-500/25 text-orange-100'
+                        : ch.tone === 'support'
+                        ? 'border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100'
+                        : ch.tone === 'info'
+                        ? 'border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-100'
+                        : 'border-white/15 bg-white/5 hover:bg-white/10 text-white';
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => engineRef.current?.performNpcChoice(ch.id)}
+                        className={`flex flex-col items-start px-2.5 py-1.5 rounded-lg border text-left cursor-pointer transition-colors ${toneCls}`}
+                      >
+                        <span className="text-xs font-semibold leading-tight">{ch.label}</span>
+                        {ch.sublabel && (
+                          <span className="text-[10px] opacity-80 leading-tight mt-0.5">{ch.sublabel}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             {/* Center-Bottom interactive REFUEL prompt when stopped at a Fuel Station! */}
-            {hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.openBusiness && !hud.activeNpc && (
+            {hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.openBusiness && !hud.activeNpc && !hud.isWalking && (
               <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-amber-400/60"
                 style={{ backgroundColor: 'rgba(12, 18, 28, 0.92)' }}
               >
@@ -567,33 +575,71 @@ export default function App() {
               </div>
             )}
 
-            {/* Compact Enter Business / Talk NPC quick prompt */}
-            {!hud.openBusiness && !hud.activeNpc && !(hud.nearStationId && (hud.canRefuel || hud.isRefueling)) && (hud.nearBusiness || hud.nearNpc) && (
-              <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex items-center gap-2">
-                {hud.nearBusiness && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.openBusinessPanel()}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-sky-400/60 text-xs font-semibold text-white hover:bg-sky-500/30 transition-colors whitespace-nowrap cursor-pointer"
-                    style={{ backgroundColor: 'rgba(10, 24, 42, 0.9)' }}
-                  >
-                    <Building2 className="w-4 h-4 text-sky-300" />
-                    <span>Enter {hud.nearBusiness.name} (E)</span>
-                  </button>
-                )}
-                {hud.nearNpc && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.interactWithNearestNpc()}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl border border-amber-400/60 text-xs font-semibold text-white hover:bg-amber-500/30 transition-colors whitespace-nowrap cursor-pointer"
-                    style={{ backgroundColor: 'rgba(32, 24, 10, 0.9)' }}
-                  >
-                    <MessageCircle className="w-4 h-4 text-amber-300" />
-                    <span>Talk · {hud.nearNpc.name} (E)</span>
-                  </button>
-                )}
-              </div>
-            )}
+            {/* Compact Explore Temple/Market, Ring Bell, Enter Business, & Talk NPC quick prompts */}
+            {!hud.openBusiness &&
+              !hud.activeNpc &&
+              !(hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.isWalking) &&
+              (hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell) && (
+                <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-2">
+                  {hud.isWalking && hud.activeExploreSite && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleExploreSite()}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-rose-400/60 text-xs font-semibold text-white hover:bg-rose-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(42, 12, 18, 0.92)' }}
+                    >
+                      <Footprints className="w-4 h-4 text-rose-300" />
+                      <span>Exit to Car (V)</span>
+                    </button>
+                  )}
+                  {!hud.isWalking && hud.nearExploreSite && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleExploreSite()}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-emerald-400/60 text-xs font-semibold text-white hover:bg-emerald-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(10, 34, 24, 0.92)' }}
+                    >
+                      <Footprints className="w-4 h-4 text-emerald-300" />
+                      <span>
+                        Explore {hud.nearExploreSite.name.split(' ')[0]} (V)
+                      </span>
+                    </button>
+                  )}
+                  {hud.nearBell && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.ringTempleBell()}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-orange-400/65 text-xs font-semibold text-orange-100 hover:bg-orange-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(46, 22, 6, 0.92)' }}
+                    >
+                      <Bell className="w-4 h-4 text-amber-300" />
+                      <span>Ring Bell (B)</span>
+                    </button>
+                  )}
+                  {hud.nearBusiness && !hud.isWalking && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.openBusinessPanel()}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-sky-400/60 text-xs font-semibold text-white hover:bg-sky-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(10, 24, 42, 0.9)' }}
+                    >
+                      <Building2 className="w-4 h-4 text-sky-300" />
+                      <span>Enter {hud.nearBusiness.name} (E)</span>
+                    </button>
+                  )}
+                  {hud.nearNpc && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.interactWithNearestNpc()}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-amber-400/60 text-xs font-semibold text-white hover:bg-amber-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(32, 24, 10, 0.9)' }}
+                    >
+                      <MessageCircle className="w-4 h-4 text-amber-300" />
+                      <span>Talk · {hud.nearNpc.name} (E)</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
             {/* Bottom strip (desktop mode actions + speedometer when touch controls are off) */}
             {!hud.showTouchControls && (
@@ -663,6 +709,7 @@ export default function App() {
           {hud.showTouchControls && (
             <TouchControls
               mode={hud.mode}
+              isWalking={hud.isWalking}
               onSteer={(val) => engineRef.current?.setTouchInput({ touchSteer: val })}
               onThrottle={(val) => engineRef.current?.setTouchInput({ touchThrottle: val })}
               onReverse={(val) => engineRef.current?.setTouchInput({ touchReverse: val })}
@@ -722,6 +769,10 @@ export default function App() {
           onStartMission={(id) => engineRef.current?.startMission(id)}
           onOpenGarage={() => engineRef.current?.openGarage()}
           onSetQuality={(q) => engineRef.current?.applyQuality(q)}
+          onSetResolutionScale={(s) => engineRef.current?.setResolutionScale(s)}
+          onSetDrawDistance={(d) => engineRef.current?.setDrawDistance(d)}
+          onSetShadowsEnabled={(e) => engineRef.current?.setShadowsEnabled(e)}
+          onSetEffectsEnabled={(e) => engineRef.current?.setEffectsEnabled(e)}
           onSetWeather={(w) => engineRef.current?.setWeather(w)}
           onSetTime={(h) => engineRef.current?.setTimeOfDay(h)}
           onSetAutoCycle={(e) => engineRef.current?.setAutoCycleTime(e)}

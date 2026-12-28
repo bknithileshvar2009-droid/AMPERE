@@ -3,6 +3,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAnimalSystem, AnimalSystem } from './animals';
 import { SoundEngine } from './audio';
 import { buildCity, CITY_LIMIT, CityWorld } from './city';
+import {
+  formatMemoryNote,
+  getChoicesForNpc,
+  NpcMemory,
+  resolveDialogueChoice,
+} from './dialogue';
 import { createEnvironment, EnvironmentSystem } from './environment';
 import { createCheckpointVisual, CheckpointVisual, MISSIONS } from './missions';
 import { createNpcSystem, NpcSystem } from './npcs';
@@ -13,6 +19,7 @@ import {
   BusinessDef,
   CameraMode,
   ControlState,
+  ExploreSiteDef,
   FUEL_CAPACITY_L,
   GamePhase,
   GraphicsQuality,
@@ -134,6 +141,7 @@ export class SkylineEngine {
   private businessFeedback: string | null = null;
   private nearNpc: NpcProfile | null = null;
   private activeNpc: NpcInteractionState | null = null;
+  private npcMemories: Record<string, NpcMemory> = {};
   private police: PoliceState = {
     wanted: false,
     reason: null,
@@ -144,6 +152,18 @@ export class SkylineEngine {
   };
   private policeCooldown = 0;
   private lastBellDistrict = '';
+
+  // Walking / Temple & Market Exploration Mode
+  private isWalking = false;
+  private walkerPos = new THREE.Vector3();
+  private walkerYaw = 0;
+  private walkerMesh!: THREE.Group;
+  private walkerLeftLeg!: THREE.Mesh;
+  private walkerRightLeg!: THREE.Mesh;
+  private nearExploreSite: ExploreSiteDef | null = null;
+  private activeExploreSite: ExploreSiteDef | null = null;
+  private nearBell = false;
+  private nearSanctum = false;
 
   // Input state
   private keys = new Set<string>();
@@ -299,6 +319,28 @@ export class SkylineEngine {
     this.playerRig.root.position.copy(this.carPos);
     this.scene.add(this.playerRig.root);
 
+    // Lightweight 3D player avatar for Walking Exploration Mode inside temples & markets
+    this.walkerMesh = new THREE.Group();
+    const wSkin = new THREE.MeshStandardMaterial({ color: 0x9c6638, roughness: 0.7 });
+    const wShirt = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.7 });
+    const wPants = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const wHair = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92 });
+    const wTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.25), wShirt);
+    wTorso.position.y = 1.0;
+    const wHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), wSkin);
+    wHead.position.y = 1.49;
+    const wCap = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), wHair);
+    wCap.position.set(0, 1.52, -0.015);
+    const wLegGeo = new THREE.BoxGeometry(0.16, 0.62, 0.16);
+    wLegGeo.translate(0, -0.31, 0);
+    this.walkerLeftLeg = new THREE.Mesh(wLegGeo, wPants);
+    this.walkerLeftLeg.position.set(-0.12, 0.68, 0);
+    this.walkerRightLeg = new THREE.Mesh(wLegGeo, wPants);
+    this.walkerRightLeg.position.set(0.12, 0.68, 0);
+    this.walkerMesh.add(wTorso, wHead, wCap, this.walkerLeftLeg, this.walkerRightLeg);
+    this.walkerMesh.visible = false;
+    this.scene.add(this.walkerMesh);
+
     this.checkpointVisual = createCheckpointVisual(this.scene);
 
     this.particlePosArr = new Float32Array(this.maxParticles * 3);
@@ -328,7 +370,7 @@ export class SkylineEngine {
     this.npcs = createNpcSystem(this.scene, this.city);
     this.animals = createAnimalSystem(this.scene, this.city);
     this.police.totalFines = this.save.finesOwed;
-    this.applyQuality(this.save.quality);
+    this.applyRendererTuning();
     this.notifyMapMarkers();
 
     if (!this.isSoftwareGl) {
@@ -354,20 +396,85 @@ export class SkylineEngine {
   }
 
   private qualityTrafficCount(q: GraphicsQuality): number {
-    return q === 'low' ? 16 : q === 'medium' ? 28 : 44;
+    return q === 'low' ? 14 : q === 'medium' ? 28 : q === 'high' ? 42 : 52;
+  }
+
+  private applyRendererTuning(): void {
+    const q = this.save.quality;
+    const basePr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, q === 'ultra' ? 2.0 : 1.75);
+    const scaledPr = this.isSoftwareGl
+      ? 1
+      : Math.max(0.55, Math.min(2.0, basePr * this.save.resolutionScale));
+    this.renderer.setPixelRatio(scaledPr);
+    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+    if (this.camera) {
+      this.camera.far = this.save.drawDistance;
+      this.camera.updateProjectionMatrix();
+    }
+    const maxTex = this.renderer.capabilities?.maxTextureSize ?? 2048;
+    const ultraMap = maxTex >= 4096 ? 4096 : 2048;
+    const mapSize = q === 'ultra' ? ultraMap : q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
+    const shadowRange = q === 'ultra' ? 145 : q === 'high' ? 115 : q === 'medium' ? 88 : 58;
+    this.renderer.shadowMap.enabled = this.save.shadowsEnabled && !this.isSoftwareGl;
+    this.env?.setShadowRange(shadowRange, this.save.shadowsEnabled && q !== 'low', mapSize);
+    this.env?.setFogScale(q === 'ultra' ? 0.85 : q === 'high' ? 0.95 : q === 'medium' ? 1.05 : 1.28);
+    this.env?.setEffectsEnabled(this.save.effectsEnabled);
+    this.city?.setDetailLevel(q !== 'low');
+    this.traffic?.setActiveCount(this.qualityTrafficCount(q));
   }
 
   public applyQuality(q: GraphicsQuality): void {
     this.save.quality = q;
-    const prCap = this.isSoftwareGl ? 1 : q === 'low' ? 1.0 : q === 'medium' ? 1.5 : 2.0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, prCap));
-    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
-    if (this.camera) {
-      this.camera.far = q === 'low' ? 880 : q === 'medium' ? 1150 : 1450;
-      this.camera.updateProjectionMatrix();
+    if (q === 'low') {
+      this.save.resolutionScale = 0.75;
+      this.save.drawDistance = 850;
+      this.save.shadowsEnabled = false;
+      this.save.effectsEnabled = false;
+    } else if (q === 'medium') {
+      this.save.resolutionScale = 0.9;
+      this.save.drawDistance = 1120;
+      this.save.shadowsEnabled = true;
+      this.save.effectsEnabled = true;
+    } else if (q === 'high') {
+      this.save.resolutionScale = 1.0;
+      this.save.drawDistance = 1400;
+      this.save.shadowsEnabled = true;
+      this.save.effectsEnabled = true;
+    } else {
+      this.save.resolutionScale = 1.15;
+      this.save.drawDistance = 1650;
+      this.save.shadowsEnabled = true;
+      this.save.effectsEnabled = true;
     }
-    this.env?.setShadowRange(q === 'low' ? 60 : q === 'medium' ? 90 : 120, q !== 'low');
-    this.traffic?.setActiveCount(this.qualityTrafficCount(q));
+    this.applyRendererTuning();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setResolutionScale(scale: number): void {
+    this.save.resolutionScale = Math.max(0.65, Math.min(1.5, scale));
+    this.applyRendererTuning();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setDrawDistance(dist: number): void {
+    this.save.drawDistance = Math.max(550, Math.min(1650, dist));
+    this.applyRendererTuning();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setShadowsEnabled(enabled: boolean): void {
+    this.save.shadowsEnabled = enabled;
+    this.applyRendererTuning();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setEffectsEnabled(enabled: boolean): void {
+    this.save.effectsEnabled = enabled;
+    this.applyRendererTuning();
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -403,16 +510,20 @@ export class SkylineEngine {
 
     if (this.phase !== 'playing') return;
 
-    if (code === 'KeyF') this.cycleMode();
-    if (code === 'KeyT') this.triggerTakeOff();
-    if (code === 'KeyL') this.triggerLand();
-    if (code === 'KeyC') this.toggleCamera();
-    if (code === 'KeyG') this.openGarage();
+    if (code === 'KeyF' && !this.isWalking) this.cycleMode();
+    if (code === 'KeyT' && !this.isWalking) this.triggerTakeOff();
+    if (code === 'KeyL' && !this.isWalking) this.triggerLand();
+    if (code === 'KeyC' && !this.isWalking) this.toggleCamera();
+    if (code === 'KeyG' && !this.isWalking) this.openGarage();
     if (code === 'KeyM') this.toggleMute();
+    if (code === 'KeyV') this.toggleExploreSite();
+    if (code === 'KeyB' && this.nearBell) this.ringTempleBell();
     if (code === 'KeyE') {
-      if (this.nearStationId) this.toggleRefuel();
-      else if (this.nearBusiness) this.openBusinessPanel();
-      else if (this.nearNpc) this.interactWithNearestNpc();
+      if (this.nearNpc) this.interactWithNearestNpc();
+      else if (this.nearStationId && !this.isWalking) this.toggleRefuel();
+      else if (this.nearBusiness && !this.isWalking) this.openBusinessPanel();
+      else if (this.nearBell) this.ringTempleBell();
+      else if (this.nearExploreSite && !this.isWalking) this.toggleExploreSite();
     }
     if (code === 'KeyR' && this.isWrecked) this.repairAndResetVehicle();
   }
@@ -480,11 +591,12 @@ export class SkylineEngine {
       simDt = 0;
     }
 
+    const activeFocus = this.isWalking ? this.walkerPos : this.carPos;
     if (this.phase === 'playing') {
       this.updateSimulation(simDt);
-      this.traffic.update(simDt, this.carPos);
-      this.npcs?.update(simDt, this.elapsedTime, this.carPos);
-      this.animals?.update(simDt, this.elapsedTime, this.carPos);
+      this.traffic.update(simDt, activeFocus);
+      this.npcs?.update(simDt, this.elapsedTime, activeFocus);
+      this.animals?.update(simDt, this.elapsedTime, activeFocus);
     } else if (this.phase === 'title') {
       this.traffic.update(simDt * 0.85, this.carPos);
       this.npcs?.update(simDt * 0.8, this.elapsedTime, this.carPos);
@@ -496,7 +608,7 @@ export class SkylineEngine {
       this.updateIdleVehicle(dt);
     }
 
-    _focusPos.copy(this.carPos);
+    _focusPos.copy(activeFocus);
     const { nightFactor, wetFactor } = this.env.update({
       dt,
       time: this.elapsedTime,
@@ -601,6 +713,83 @@ export class SkylineEngine {
     this.sampleControls();
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.8);
+
+    // On-Foot Walking Mode inside explorable temples & markets!
+    if (this.isWalking) {
+      this.carVel.set(0, 0, 0);
+      this.walkerMesh.visible = true;
+      const turnRate = 2.4;
+      this.walkerYaw += this.control.steer * turnRate * dt;
+      const fwd = this.control.throttle - this.control.brake;
+      const walkSpeed = 6.2;
+      if (Math.abs(fwd) > 0.05) {
+        const dx = -Math.sin(this.walkerYaw) * fwd * walkSpeed * dt;
+        const dz = -Math.cos(this.walkerYaw) * fwd * walkSpeed * dt;
+        let nx = this.walkerPos.x + dx;
+        let nz = this.walkerPos.z + dz;
+        if (this.activeExploreSite) {
+          const ox = nx - this.activeExploreSite.walkSpawnX;
+          const oz = nz - this.activeExploreSite.walkSpawnZ;
+          const maxR = 40;
+          const d = Math.hypot(ox, oz);
+          if (d > maxR) {
+            nx = this.activeExploreSite.walkSpawnX + (ox / d) * maxR;
+            nz = this.activeExploreSite.walkSpawnZ + (oz / d) * maxR;
+          }
+        }
+        // Lightweight pillar/wall collision for walking avatar
+        let blocked = false;
+        for (const col of this.city.colliders) {
+          if (this.walkerPos.y + 1.4 < col.minY || this.walkerPos.y > col.maxY - 0.5) continue;
+          const cx = THREE.MathUtils.clamp(nx, col.minX, col.maxX);
+          const cz = THREE.MathUtils.clamp(nz, col.minZ, col.maxZ);
+          if (Math.hypot(nx - cx, nz - cz) < 0.55) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) {
+          this.walkerPos.x = nx;
+          this.walkerPos.z = nz;
+        }
+        const stride = Math.sin(this.elapsedTime * 9.5) * 0.52;
+        this.walkerLeftLeg.rotation.x = stride;
+        this.walkerRightLeg.rotation.x = -stride;
+      } else {
+        this.walkerLeftLeg.rotation.x = THREE.MathUtils.damp(this.walkerLeftLeg.rotation.x, 0, 10, dt);
+        this.walkerRightLeg.rotation.x = THREE.MathUtils.damp(this.walkerRightLeg.rotation.x, 0, 10, dt);
+      }
+
+      this.walkerMesh.position.copy(this.walkerPos);
+      this.walkerMesh.rotation.y = this.walkerYaw;
+
+      this.nearNpc = this.npcs ? this.npcs.getNearestInteractable(this.walkerPos, 9) : null;
+      if (this.activeNpc && (!this.nearNpc || this.nearNpc.id !== this.activeNpc.profile.id)) {
+        if (Math.abs(fwd) > 0.2) this.activeNpc = null;
+      }
+      if (this.activeExploreSite?.bellX !== undefined && this.activeExploreSite?.bellZ !== undefined) {
+        this.nearBell =
+          Math.hypot(
+            this.walkerPos.x - this.activeExploreSite.bellX,
+            this.walkerPos.z - this.activeExploreSite.bellZ
+          ) < 8.5;
+      } else {
+        this.nearBell = false;
+      }
+      if (this.activeExploreSite?.sanctumX !== undefined && this.activeExploreSite?.sanctumZ !== undefined) {
+        this.nearSanctum =
+          Math.hypot(
+            this.walkerPos.x - this.activeExploreSite.sanctumX,
+            this.walkerPos.z - this.activeExploreSite.sanctumZ
+          ) < 12;
+      } else {
+        this.nearSanctum = false;
+      }
+      return;
+    }
+    if (this.walkerMesh) this.walkerMesh.visible = false;
+    this.nearBell = false;
+    this.nearSanctum = false;
 
     // Cancel refuel immediately if player drives away
     if (this.isRefueling && (this.control.throttle > 0.15 || this.control.brake > 0.15)) {
@@ -1019,6 +1208,19 @@ export class SkylineEngine {
       this.businessFeedback = null;
     }
 
+    // Nearby explorable Temple / Market entrance detection
+    let foundSite: ExploreSiteDef | null = null;
+    if (this.city.exploreSites) {
+      for (const s of this.city.exploreSites) {
+        const d = Math.hypot(this.carPos.x - s.entranceX, this.carPos.z - s.entranceZ);
+        if (d <= s.entranceRadius && this.lastGroundClearance < 5) {
+          foundSite = s;
+          break;
+        }
+      }
+    }
+    this.nearExploreSite = foundSite;
+
     // Nearby interactable NPC detection
     this.nearNpc = this.npcs ? this.npcs.getNearestInteractable(this.carPos, 15) : null;
     if (this.activeNpc && (!this.nearNpc || this.nearNpc.id !== this.activeNpc.profile.id)) {
@@ -1214,6 +1416,27 @@ export class SkylineEngine {
       return;
     }
 
+    if (this.isWalking) {
+      const backX = Math.sin(this.walkerYaw);
+      const backZ = Math.cos(this.walkerYaw);
+      _camTargetPos.set(
+        this.walkerPos.x + backX * 5.2,
+        this.walkerPos.y + 2.55,
+        this.walkerPos.z + backZ * 5.2
+      );
+      _camLookAt.set(
+        this.walkerPos.x - backX * 6,
+        this.walkerPos.y + 1.55,
+        this.walkerPos.z - backZ * 6
+      );
+      const smooth = 1 - Math.exp(-dt * 9);
+      this.camPosCurrent.lerp(_camTargetPos, smooth);
+      this.camLookCurrent.lerp(_camLookAt, smooth);
+      this.camera.position.copy(this.camPosCurrent);
+      this.camera.lookAt(this.camLookCurrent);
+      return;
+    }
+
     if (this.cameraMode === 'cockpit') {
       this.playerRig.cockpitCameraAnchor.getWorldPosition(_cockpitPos);
       this.playerRig.cockpitCameraAnchor.getWorldQuaternion(_worldQuat);
@@ -1318,6 +1541,14 @@ export class SkylineEngine {
         kind: (b.type === 'government' ? 'police' : 'business') as MapMarker['kind'],
         label: b.name,
       })),
+      ...this.city.exploreSites
+        .filter((s) => s.kind === 'market')
+        .map((s) => ({
+          x: s.entranceX,
+          z: s.entranceZ,
+          kind: 'market' as const,
+          label: s.name,
+        })),
     ]);
   }
 
@@ -1361,11 +1592,15 @@ export class SkylineEngine {
       targetMode: this.targetMode,
       cameraMode: this.cameraMode,
       cameraDistance: this.save.cameraDistance,
-      headingRad: this.carYaw,
-      playerX: this.carPos.x,
-      playerY: this.carPos.y,
-      playerZ: this.carPos.z,
-      districtName: this.city ? this.city.getDistrictName(this.carPos.x, this.carPos.z) : 'Skyline Metro',
+      headingRad: this.isWalking ? this.walkerYaw : this.carYaw,
+      playerX: this.isWalking ? this.walkerPos.x : this.carPos.x,
+      playerY: this.isWalking ? this.walkerPos.y : this.carPos.y,
+      playerZ: this.isWalking ? this.walkerPos.z : this.carPos.z,
+      districtName: this.isWalking && this.activeExploreSite
+        ? this.activeExploreSite.name
+        : this.city
+        ? this.city.getDistrictName(this.carPos.x, this.carPos.z)
+        : 'Skyline Metro',
       timeOfDay: this.save.timeOfDay,
       weather: this.save.weather,
       isOnPad: this.isOnPad,
@@ -1390,6 +1625,10 @@ export class SkylineEngine {
       fpsWarning: this.fpsWarning,
       vehicle: { ...this.save.vehicle },
       quality: this.save.quality,
+      resolutionScale: this.save.resolutionScale,
+      drawDistance: this.save.drawDistance,
+      shadowsEnabled: this.save.shadowsEnabled,
+      effectsEnabled: this.save.effectsEnabled,
       autoCycleTime: this.save.autoCycleTime,
       muted: this.save.muted,
       showTouchControls: this.save.showTouchControls,
@@ -1410,6 +1649,11 @@ export class SkylineEngine {
       socialNetworkCount: this.save.socialNetworkCount,
       visitedBusinessCount: this.save.visitedBusinesses.length,
       investigationsSolved: this.save.investigationsSolved,
+      isWalking: this.isWalking,
+      nearExploreSite: this.nearExploreSite,
+      activeExploreSite: this.activeExploreSite,
+      nearBell: this.nearBell,
+      nearSanctum: this.nearSanctum,
     });
   }
 
@@ -1578,55 +1822,103 @@ export class SkylineEngine {
     return 'New';
   }
 
+  public toggleExploreSite(): void {
+    this.sound.unlock(this.save.muted);
+    if (this.isWalking) {
+      this.isWalking = false;
+      this.activeExploreSite = null;
+      this.activeNpc = null;
+      this.nearBell = false;
+      this.nearSanctum = false;
+      if (this.walkerMesh) this.walkerMesh.visible = false;
+      this.showBanner('Returned to Aether S9');
+      this.emitHud();
+      return;
+    }
+    if (!this.nearExploreSite) return;
+    this.openBusiness = null;
+    this.activeNpc = null;
+    this.carVel.set(0, 0, 0);
+    this.isRefueling = false;
+    this.isWalking = true;
+    this.activeExploreSite = this.nearExploreSite;
+    this.walkerPos.set(
+      this.nearExploreSite.walkSpawnX,
+      this.nearExploreSite.walkSpawnY,
+      this.nearExploreSite.walkSpawnZ
+    );
+    this.walkerYaw = this.nearExploreSite.walkSpawnYaw;
+    if (this.nearExploreSite.kind === 'temple') {
+      this.sound.playBell();
+    } else {
+      this.sound.playGreet();
+    }
+    this.showBanner(`Exploring ${this.nearExploreSite.name}`);
+    this.emitHud();
+  }
+
+  public ringTempleBell(): void {
+    this.sound.unlock(this.save.muted);
+    this.sound.playBell();
+    this.showBanner('Sacred Brass Bell Echoes Through the Mandapam');
+    this.emitHud();
+  }
+
   public interactWithNearestNpc(): void {
     this.sound.unlock(this.save.muted);
     if (!this.nearNpc) return;
     this.openBusiness = null;
     const score = this.save.friendships[this.nearNpc.id] ?? 0;
+    const mem = this.npcMemories[this.nearNpc.id] ?? {};
     this.activeNpc = {
       profile: this.nearNpc,
       friendship: score,
       relationLabel: this.getRelationLabel(score),
       lastReply: null,
+      tamilLine: mem.greeted ? 'மீண்டும் சந்தித்ததில் மகிழ்ச்சி!' : 'வணக்கம்!',
+      memoryNote: formatMemoryNote(mem),
+      choices: getChoicesForNpc(this.nearNpc, mem),
+      negotiatedPrice: mem.bargainedPrice ?? null,
     };
     this.sound.playGreet();
     this.emitHud();
   }
 
-  public performNpcAction(kind: 'greet' | 'network' | 'tip' | 'support'): void {
+  public performNpcChoice(choiceId: string): void {
     if (!this.activeNpc) return;
     const p = this.activeNpc.profile;
-    let score = this.save.friendships[p.id] ?? 0;
-    let reply = '';
-    if (kind === 'greet') {
-      score = Math.min(100, score + 12);
-      reply = `${p.name}: "Vanakkam, friend! Always glad to chat."`;
-    } else if (kind === 'network') {
-      score = Math.min(100, score + 18);
-      this.save.credits += 25;
-      this.save.socialNetworkCount += 1;
-      reply = `${p.name}: "Great meeting you! Here's a local business referral (+25 CR)."`;
-    } else if (kind === 'support') {
-      if (this.save.credits >= 20) {
-        this.save.credits -= 20;
-        score = Math.min(100, score + 30);
-        this.save.socialNetworkCount += 1;
-        reply = `${p.name}: "Thank you so much for the warm meal and kindness. May your journey be safe."`;
-        this.showBanner('Shared a Warm Meal · +Goodwill');
-      } else {
-        reply = `${p.name}: "Your kind words already mean a lot. Thank you for stopping by."`;
-      }
-    } else {
-      reply = `${p.name}: "${p.tip}"`;
-    }
+    const prevMem = this.npcMemories[p.id] ?? {};
+    const outcome = resolveDialogueChoice(p, choiceId, prevMem, this.save.credits);
+    const nextMem: NpcMemory = { ...prevMem, ...outcome.memoryPatch };
+    this.npcMemories[p.id] = nextMem;
+
+    const score = Math.min(100, (this.save.friendships[p.id] ?? 0) + outcome.friendshipDelta);
     this.save.friendships[p.id] = score;
+    this.save.credits = Math.max(0, this.save.credits + outcome.creditDelta);
+    if (outcome.integrityDelta > 0) {
+      this.integrity = Math.min(100, this.integrity + outcome.integrityDelta);
+    }
+    if (choiceId === 'network' || choiceId === 'support') {
+      this.save.socialNetworkCount += 1;
+    }
+    if (outcome.banner) {
+      this.showBanner(outcome.banner);
+    }
+
+    if (outcome.sound === 'bell') this.sound.playBell();
+    else if (outcome.sound === 'checkpoint') this.sound.playCheckpoint(false);
+    else this.sound.playGreet();
+
     this.activeNpc = {
       profile: p,
       friendship: score,
       relationLabel: this.getRelationLabel(score),
-      lastReply: reply,
+      lastReply: outcome.reply,
+      tamilLine: outcome.tamilLine,
+      memoryNote: formatMemoryNote(nextMem),
+      choices: getChoicesForNpc(p, nextMem),
+      negotiatedPrice: nextMem.bargainedPrice ?? null,
     };
-    this.sound.playGreet();
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -1840,6 +2132,14 @@ export class SkylineEngine {
     }
 
     this.sound.dispose();
+    this.walkerMesh?.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+        else m.material.dispose();
+      }
+    });
     this.playerRig?.dispose();
     this.traffic?.dispose();
     this.npcs?.dispose();

@@ -11,6 +11,7 @@ import { VehicleMode } from '../game/types';
 
 interface TouchControlsProps {
   mode: VehicleMode;
+  isWalking?: boolean;
   onSteer: (val: number) => void;
   onThrottle: (val: number) => void;
   onReverse: (val: number) => void;
@@ -24,6 +25,7 @@ interface TouchControlsProps {
 
 export function TouchControls({
   mode,
+  isWalking = false,
   onSteer,
   onThrottle,
   onReverse,
@@ -113,7 +115,57 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* Right side: Large Accessible Simulator Controls (CAM, MODE, LAND, BOOST, LIFT, REV, BRAKE, DRIVE) */}
+      {/* Right side: Simulator Controls or streamlined Walking Controls */}
+      {isWalking ? (
+        <div className="pointer-events-auto flex items-end gap-2">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setRevDown(true);
+              onReverse(1);
+            }}
+            onPointerUp={() => {
+              setRevDown(false);
+              onReverse(0);
+            }}
+            onPointerCancel={() => {
+              setRevDown(false);
+              onReverse(0);
+            }}
+            className="flex items-center justify-center w-16 h-16 rounded-2xl border border-slate-400/40 text-xs font-display font-semibold text-slate-100"
+            style={{
+              backgroundColor: revDown ? 'rgba(100, 116, 139, 0.85)' : 'rgba(18, 24, 36, 0.78)',
+            }}
+          >
+            BACK
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDriveDown(true);
+              onThrottle(1);
+            }}
+            onPointerUp={() => {
+              setDriveDown(false);
+              onThrottle(0);
+            }}
+            onPointerCancel={() => {
+              setDriveDown(false);
+              onThrottle(0);
+            }}
+            className="flex items-center justify-center w-20 h-20 rounded-2xl border border-emerald-400/60 text-xs font-display font-bold tracking-wide text-emerald-50"
+            style={{
+              backgroundColor: driveDown ? 'rgba(16, 185, 129, 0.88)' : 'rgba(6, 58, 42, 0.82)',
+            }}
+          >
+            WALK
+          </button>
+        </div>
+      ) : (
       <div className="pointer-events-auto flex flex-col items-end gap-2">
         {/* Upper utility row */}
         <div className="flex items-center gap-2">
@@ -320,6 +372,7 @@ export function TouchControls({
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }

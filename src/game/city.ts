@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { buildIndianStreetDistrict, IndianStreetDistrict } from './indianStreetDistrict';
 import { buildIndiaWorld, IndiaWorldExpansion } from './indiaWorld';
+import { buildIndianMarkets, IndianMarketsWorld } from './markets';
+import { buildExplorableTemples, TempleComplexes } from './temples';
 import { TextureLibrary } from './textures';
-import { BusinessDef, ColliderBox, FuelStationDef, LandingPad, LandmarkDef, TunnelVolume } from './types';
+import { BusinessDef, ColliderBox, ExploreSiteDef, FuelStationDef, LandingPad, LandmarkDef, TunnelVolume } from './types';
 
 export const ROAD_COORDS = [-360, -240, -120, 0, 120, 240, 360];
 export const ROAD_WIDTH = 22;
@@ -24,6 +26,7 @@ export interface CityWorld {
   fuelStations: FuelStationDef[];
   landmarks: LandmarkDef[];
   businesses: BusinessDef[];
+  exploreSites: ExploreSiteDef[];
   tunnelVolumes: TunnelVolume[];
   waterRects: WaterRect[];
   waterMaterial: THREE.MeshPhysicalMaterial;
@@ -36,6 +39,7 @@ export interface CityWorld {
     iz: number
   ) => { nsGreen: boolean; nsYellow: boolean; ewGreen: boolean; ewYellow: boolean };
   update: (dt: number, time: number, nightFactor: number, wetFactor: number) => void;
+  setDetailLevel: (showFineDetails: boolean) => void;
   dispose: () => void;
 }
 
@@ -171,12 +175,17 @@ export function buildCity(
   });
 
   const stationSignMat = new THREE.MeshStandardMaterial({
-    map: textures.stationSignMap,
-    emissiveMap: textures.stationSignMap,
+    map: textures.indianFuelFasciaMap,
+    emissiveMap: textures.indianFuelFasciaMap,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.45,
-    roughness: 0.3,
+    emissiveIntensity: 0.25,
+    roughness: 0.32,
   });
+  const fuelOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.38, metalness: 0.16 });
+  const fuelBlueMat = new THREE.MeshStandardMaterial({ color: 0x035397, roughness: 0.38, metalness: 0.18 });
+  const fuelTileRoofMat = new THREE.MeshStandardMaterial({ map: textures.tileRoofMap, roughness: 0.82, metalness: 0.05 });
+  const fuelOfficeWallMat = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.82, metalness: 0.04 });
+  const fuelBlackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.72 });
 
   const pumpDisplayMat = new THREE.MeshBasicMaterial({
     map: textures.pumpDisplayMap,
@@ -219,11 +228,44 @@ export function buildCity(
         emissiveIntensity: 0.15,
         roughnessMap: set.roughnessMap,
         bumpMap: set.bumpMap,
-        bumpScale: 0.12,
-        roughness: 0.8,
-        metalness: 0.38,
+        bumpScale: 0.16,
+        roughness: 0.78,
+        metalness: 0.42,
+        envMapIntensity: 1.3,
       })
   );
+
+  // Shared architectural trim & rooftop materials (zero extra shader bloat on mobile)
+  const trimWarmStoneMat = new THREE.MeshStandardMaterial({
+    color: 0xc2b59f,
+    roughness: 0.86,
+    metalness: 0.06,
+  });
+  const trimSlateMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4552,
+    roughness: 0.62,
+    metalness: 0.35,
+  });
+  const sintexBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x0b5cab,
+    roughness: 0.42,
+    metalness: 0.12,
+  });
+  const hvacMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa3ae,
+    roughness: 0.54,
+    metalness: 0.55,
+  });
+  const lobbyGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x16293d,
+    emissive: 0xffd79e,
+    emissiveIntensity: 0.24,
+    roughness: 0.16,
+    metalness: 0.65,
+    envMapIntensity: 1.6,
+  });
+  const fineDetailGroup = new THREE.Group();
+  group.add(fineDetailGroup);
 
   // 1. Surrounding Ocean & Terrain (widened for coastal & hill regions!)
   const outerOcean = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), waterMaterial);
@@ -557,74 +599,94 @@ export function buildCity(
     zoneRing.position.set(0, 0.26, 12);
     stGroup.add(zoneRing);
 
-    // Modern cantilevered canopy roof over fuel pumps
+    // Authentic Indian Oil style orange-and-royal-blue cantilevered canopy!
     const canopyH = 6.8;
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(36, 1.2, 22), darkSteelMat);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(36, 1.35, 22), fuelOrangeMat);
     canopy.position.set(0, canopyH, 10);
     canopy.castShadow = !isSoftwareGl;
     canopy.receiveShadow = true;
     stGroup.add(canopy);
 
-    // Fascia signage on front & back of canopy
-    const signGeo = new THREE.PlaneGeometry(18, 2.2);
+    // Royal blue upper trim band crowning the orange fascia
+    const canopyTrim = new THREE.Mesh(new THREE.BoxGeometry(36.3, 0.38, 22.3), fuelBlueMat);
+    canopyTrim.position.set(0, canopyH + 0.72, 10);
+    stGroup.add(canopyTrim);
+
+    // Bright white corrugated soffit underside
+    const soffit = new THREE.Mesh(new THREE.BoxGeometry(35.2, 0.14, 21.2), archWhiteMat);
+    soffit.position.set(0, canopyH - 0.68, 10);
+    stGroup.add(soffit);
+
+    // Bilingual Indian fuel station fascia signboard on front & back
+    const signGeo = new THREE.PlaneGeometry(24, 2.2);
     const frontSign = new THREE.Mesh(signGeo, stationSignMat);
-    frontSign.position.set(0, canopyH + 0.2, 21.08);
+    frontSign.position.set(0, canopyH + 0.08, 21.12);
     const backSign = new THREE.Mesh(signGeo, stationSignMat);
     backSign.rotation.y = Math.PI;
-    backSign.position.set(0, canopyH + 0.2, -1.08);
+    backSign.position.set(0, canopyH + 0.08, -1.12);
     stGroup.add(frontSign, backSign);
 
     // Bright LED underside soffit lights
     for (const lx of [-10, 0, 10]) {
       const led = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.16, 8), lampGlowMat);
-      led.position.set(lx, canopyH - 0.62, 10);
+      led.position.set(lx, canopyH - 0.76, 10);
       stGroup.add(led);
     }
 
-    // 4 Canopy support columns
+    // 4 Canopy support columns (orange lower base + white upper column)
     for (const px of [-14, 14]) {
       for (const pz of [2, 18]) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, canopyH - 0.5, 12), archWhiteMat);
-        col.position.set(px, (canopyH - 0.5) / 2 + 0.2, pz);
-        col.castShadow = !isSoftwareGl;
-        stGroup.add(col);
+        const lowerCol = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.7, 0.95), fuelOrangeMat);
+        lowerCol.position.set(px, 1.55, pz);
+        lowerCol.castShadow = !isSoftwareGl;
+        const upperCol = new THREE.Mesh(new THREE.BoxGeometry(0.86, canopyH - 3.3, 0.86), archWhiteMat);
+        upperCol.position.set(px, 2.9 + (canopyH - 3.3) / 2, pz);
+        upperCol.castShadow = !isSoftwareGl;
+        stGroup.add(lowerCol, upperCol);
       }
     }
 
-    // 3 Detailed Fuel Pump Islands (centered along z=10 so player drives alongside smoothly!)
+    // 3 Detailed Fuel Pump Islands with orange dispensers & yellow-black safety kerbs
     for (const ix of [-8, 0, 8]) {
-      // Concrete curb island
-      const island = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.35, 7.6), concreteMat);
+      const island = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.36, 7.8), concreteMat);
       island.position.set(ix, 0.35, 10);
       stGroup.add(island);
 
-      // Pump cabinet body
-      const pump = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.35, 0.72), archWhiteMat);
+      // Alternating yellow-black hazard kerb strips
+      for (let ks = 0; ks < 6; ks++) {
+        const kerb = new THREE.Mesh(
+          new THREE.BoxGeometry(2.18, 0.24, 1.2),
+          ks % 2 === 0 ? yellowBollardMat : fuelBlackMat
+        );
+        kerb.position.set(ix, 0.34, 6.8 + ks * 1.28);
+        stGroup.add(kerb);
+      }
+
+      // Orange dispenser body with crisp white meter panel
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.4, 0.76), fuelOrangeMat);
       pump.position.set(ix, 1.55, 10);
       pump.castShadow = !isSoftwareGl;
       stGroup.add(pump);
 
-      // Pump digital meter screens (front & back)
-      const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.62), pumpDisplayMat);
-      disp.position.set(ix, 1.95, 10.38);
+      const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.68), pumpDisplayMat);
+      disp.position.set(ix, 1.98, 10.4);
       const dispB = disp.clone();
       dispB.rotation.y = Math.PI;
-      dispB.position.z = 9.62;
+      dispB.position.z = 9.6;
       stGroup.add(disp, dispB);
 
-      // Amber fuel header cap
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.32, 0.78), yellowBollardMat);
-      cap.position.set(ix, 2.86, 10);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.32, 0.84), fuelBlueMat);
+      cap.position.set(ix, 2.88, 10);
       stGroup.add(cap);
 
-      // Protective yellow safety bollards at island ends
-      for (const bz of [6.8, 13.2]) {
+      // Protective yellow-and-black corner bollards at island ends
+      for (const bz of [6.6, 13.4]) {
         const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.05, 8), yellowBollardMat);
-        bol.position.set(ix, 0.75, bz);
+        bol.position.set(ix, 0.78, bz);
         stGroup.add(bol);
       }
 
-      // Slim collider strictly for the center pump cabinet so player can pull right alongside
+      // Slim collider strictly for center pump cabinet so player can pull right alongside
       colliders.push({
         minX: cx + ix - 0.85,
         maxX: cx + ix + 0.85,
@@ -636,38 +698,43 @@ export function buildCity(
       });
     }
 
-    // Convenience Store Building behind canopy
+    // Cream-plaster Convenience Store / Station Office with Terracotta-Tiled Sloped Roof!
     const storeW = 30;
-    const storeD = 16;
-    const storeH = 6.2;
+    const storeD = 14;
+    const storeH = 5.4;
     const storeZ = -18;
-    const store = new THREE.Mesh(new THREE.BoxGeometry(storeW, storeH, storeD), darkSteelMat);
+    const store = new THREE.Mesh(new THREE.BoxGeometry(storeW, storeH, storeD), fuelOfficeWallMat);
     store.position.set(0, storeH / 2 + 0.2, storeZ);
     store.castShadow = !isSoftwareGl;
     store.receiveShadow = true;
     stGroup.add(store);
 
-    // Warm illuminated storefront window wall
     const glassFront = new THREE.Mesh(
-      new THREE.PlaneGeometry(storeW - 4, storeH - 2.2),
+      new THREE.PlaneGeometry(storeW - 6, storeH - 2.1),
       warmStoreGlowMat
     );
-    glassFront.position.set(0, storeH / 2 - 0.1, storeZ + storeD / 2 + 0.08);
+    glassFront.position.set(0, storeH / 2 - 0.2, storeZ + storeD / 2 + 0.08);
     stGroup.add(glassFront);
 
-    // Store parapet accent
-    const storeTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(storeW + 0.8, 0.65, storeD + 0.8),
-      yellowBollardMat
-    );
-    storeTrim.position.set(0, storeH + 0.35, storeZ);
-    stGroup.add(storeTrim);
+    // Orange awning stripe above office windows
+    const officeBand = new THREE.Mesh(new THREE.BoxGeometry(storeW + 0.8, 0.55, storeD + 0.8), fuelOrangeMat);
+    officeBand.position.set(0, storeH - 0.2, storeZ);
+    stGroup.add(officeBand);
+
+    // Sloped terracotta-tiled roof matching Indian Oil station reference photo
+    for (const s of [-1, 1]) {
+      const roofSlope = new THREE.Mesh(new THREE.BoxGeometry(storeW + 2.2, 0.28, 9.2), fuelTileRoofMat);
+      roofSlope.position.set(0, storeH + 1.55, storeZ + s * 3.8);
+      roofSlope.rotation.x = s * 0.38;
+      roofSlope.castShadow = !isSoftwareGl;
+      stGroup.add(roofSlope);
+    }
 
     colliders.push({
       minX: cx - storeW / 2,
       maxX: cx + storeW / 2,
       minY: 0,
-      maxY: storeH + 1,
+      maxY: storeH + 2.5,
       minZ: cz + storeZ - storeD / 2,
       maxZ: cz + storeZ + storeD / 2,
       kind: 'building',
@@ -708,6 +775,11 @@ export function buildCity(
   const treePositions: { x: number; z: number; scale: number; tint: number }[] = [];
   const beaconPositions: { x: number; y: number; z: number }[] = [];
 
+  // Shared lightweight rooftop geometries for instanced/reused architectural polish
+  const waterTankGeo = new THREE.CylinderGeometry(1.05, 1.05, 2.0, 10);
+  const hvacGeo = new THREE.BoxGeometry(2.4, 1.35, 1.8);
+  const dishGeo = new THREE.CylinderGeometry(0.95, 0.22, 0.42, 10);
+
   const addBuilding = (
     cx: number,
     cz: number,
@@ -721,7 +793,46 @@ export function buildCity(
     padId = ''
   ) => {
     const mat = buildingMaterials[styleIdx % buildingMaterials.length];
-    const bGeo = new THREE.BoxGeometry(w, h, d);
+    const trimMat = styleIdx % 3 === 2 || styleIdx % 7 === 5 ? trimWarmStoneMat : trimSlateMat;
+    const isModernTower = styleIdx % 7 === 0 || styleIdx % 7 === 1 || styleIdx % 7 === 3;
+    const isTall = h >= 58;
+    const hasSetback = isTall && !hasRoofPad && addPenthouse && w >= 28 && d >= 28;
+    const lowerH = hasSetback ? h * 0.64 : h;
+    const upperH = hasSetback ? h - lowerH : 0;
+
+    // 1. Ground-floor architectural podium / plinth with entrance canopy & illuminated lobby
+    const podiumH = Math.min(5.2, Math.max(3.6, h * 0.12));
+    const podiumW = Math.min(w + 1.0, w * 1.03);
+    const podiumD = Math.min(d + 1.0, d * 1.03);
+    const podium = new THREE.Mesh(
+      new THREE.BoxGeometry(podiumW, podiumH, podiumD),
+      trimMat
+    );
+    podium.position.set(cx, podiumH / 2, cz);
+    podium.castShadow = !isSoftwareGl;
+    podium.receiveShadow = true;
+    group.add(podium);
+
+    // Recessed warm illuminated lobby glass band wrapping ground level
+    if (!hasRoofPad && h > 16) {
+      const lobby = new THREE.Mesh(
+        new THREE.BoxGeometry(podiumW + 0.12, podiumH * 0.56, podiumD + 0.12),
+        lobbyGlassMat
+      );
+      lobby.position.set(cx, podiumH * 0.44, cz);
+      fineDetailGroup.add(lobby);
+
+      // Front entrance canopy awning
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.min(12, w * 0.48), 0.36, 2.2),
+        darkSteelMat
+      );
+      awning.position.set(cx, podiumH * 0.88, cz + d / 2 + 1.0);
+      fineDetailGroup.add(awning);
+    }
+
+    // 2. Primary lower/main facade shaft (proper world-scaled UVs)
+    const bGeo = new THREE.BoxGeometry(w, lowerH, d);
     const uvAttr = bGeo.attributes.uv;
     for (let i = 0; i < uvAttr.count; i++) {
       const face = Math.floor(i / 4);
@@ -731,18 +842,95 @@ export function buildCity(
         uvAttr.setXY(i, u * 0.2, v * 0.2);
       } else {
         const horiz = face === 0 || face === 1 ? d : w;
-        uvAttr.setXY(i, u * Math.max(1, Math.round(horiz / 22)), v * Math.max(1, Math.round(h / 28)));
+        uvAttr.setXY(i, u * Math.max(1, Math.round(horiz / 22)), v * Math.max(1, Math.round(lowerH / 26)));
       }
     }
     const mesh = new THREE.Mesh(bGeo, mat);
-    mesh.position.set(cx, h / 2, cz);
+    mesh.position.set(cx, lowerH / 2, cz);
     mesh.castShadow = !isSoftwareGl;
     mesh.receiveShadow = true;
     group.add(mesh);
 
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.8, d + 0.6), darkSteelMat);
-    cap.position.set(cx, h + 0.4, cz);
+    // 3. Corner pilasters & projecting architectural cornice/balcony bands
+    if (!hasRoofPad || h > 24) {
+      const pilSize = 1.15;
+      const pilGeo = new THREE.BoxGeometry(pilSize, lowerH, pilSize);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const pil = new THREE.Mesh(pilGeo, trimMat);
+          pil.position.set(cx + sx * (w / 2 - 0.12), lowerH / 2, cz + sz * (d / 2 - 0.12));
+          fineDetailGroup.add(pil);
+        }
+      }
+
+      // Horizontal balcony / mechanical louver ledges every ~14m
+      const bandStep = isModernTower ? 18 : 11;
+      for (let by = podiumH + bandStep; by < lowerH - 3; by += bandStep) {
+        const ledge = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.95, isModernTower ? 0.52 : 0.72, d + 0.95),
+          trimMat
+        );
+        ledge.position.set(cx, by, cz);
+        fineDetailGroup.add(ledge);
+      }
+    }
+
+    // 4. Stepped upper setback tier on tall skyscrapers (breaks rectangular silhouette!)
+    let topW = w;
+    let topD = d;
+    if (hasSetback && upperH > 10) {
+      topW = w * 0.76;
+      topD = d * 0.76;
+      const deckCap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.75, d + 0.9), trimMat);
+      deckCap.position.set(cx, lowerH + 0.36, cz);
+      group.add(deckCap);
+
+      const uGeo = new THREE.BoxGeometry(topW, upperH, topD);
+      const uUv = uGeo.attributes.uv;
+      for (let i = 0; i < uUv.count; i++) {
+        const face = Math.floor(i / 4);
+        const u = uUv.getX(i);
+        const v = uUv.getY(i);
+        if (face === 2 || face === 3) {
+          uUv.setXY(i, u * 0.2, v * 0.2);
+        } else {
+          const horiz = face === 0 || face === 1 ? topD : topW;
+          uUv.setXY(i, u * Math.max(1, Math.round(horiz / 20)), v * Math.max(1, Math.round(upperH / 24)));
+        }
+      }
+      const upperMesh = new THREE.Mesh(uGeo, mat);
+      upperMesh.position.set(cx, lowerH + upperH / 2, cz);
+      upperMesh.castShadow = !isSoftwareGl;
+      upperMesh.receiveShadow = true;
+      group.add(upperMesh);
+
+      // Vertical architectural fins along upper tier
+      if (isModernTower) {
+        const finH = upperH * 0.96;
+        for (const fOff of [-topW * 0.28, 0, topW * 0.28]) {
+          const finF = new THREE.Mesh(new THREE.BoxGeometry(0.45, finH, topD + 0.65), trimMat);
+          finF.position.set(cx + fOff, lowerH + upperH / 2, cz);
+          fineDetailGroup.add(finF);
+        }
+      }
+    }
+
+    // 5. Roof slab + parapet coping rim (gives crisp skyline silhouette against fog)
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(topW + 0.85, 0.85, topD + 0.85), darkSteelMat);
+    cap.position.set(cx, h + 0.42, cz);
     group.add(cap);
+
+    const parapetH = hasRoofPad ? 0.55 : 1.15;
+    const pThick = 0.62;
+    const pN = new THREE.Mesh(new THREE.BoxGeometry(topW + 0.7, parapetH, pThick), trimMat);
+    pN.position.set(cx, h + 0.82 + parapetH / 2, cz - topD / 2);
+    const pS = pN.clone();
+    pS.position.z = cz + topD / 2;
+    const pE = new THREE.Mesh(new THREE.BoxGeometry(pThick, parapetH, topD + 0.7), trimMat);
+    pE.position.set(cx + topW / 2, h + 0.82 + parapetH / 2, cz);
+    const pW = pE.clone();
+    pW.position.x = cx - topW / 2;
+    fineDetailGroup.add(pN, pS, pE, pW);
 
     colliders.push({
       minX: cx - w / 2,
@@ -760,31 +948,59 @@ export function buildCity(
       padMesh.receiveShadow = true;
       group.add(padMesh);
       landingPads.push({ id: padId, name: padName, x: cx, y: h + 1.25, z: cz, radius: 11.5 });
-      beaconPositions.push({ x: cx + w / 2 - 1, y: h + 2.2, z: cz + d / 2 - 1 });
+      beaconPositions.push({ x: cx + topW / 2 - 1, y: h + 2.2, z: cz + topD / 2 - 1 });
       return;
     }
 
-    if (addPenthouse && h > 28) {
-      const phW = w * 0.46;
-      const phD = d * 0.46;
-      const phH = 3.5 + rand() * 4.5;
-      const ph = new THREE.Mesh(new THREE.BoxGeometry(phW, phH, phD), darkSteelMat);
-      ph.position.set(cx, h + 0.8 + phH / 2, cz);
+    // 6. Authentic rooftop life: mechanical penthouses, HVAC chillers, blue Sintex tanks & antennas
+    if (addPenthouse && h > 16) {
+      const phW = topW * 0.42;
+      const phD = topD * 0.42;
+      const phH = h > 34 ? 3.8 + rand() * 4.2 : 2.6 + rand() * 1.4;
+      const ph = new THREE.Mesh(new THREE.BoxGeometry(phW, phH, phD), trimMat);
+      ph.position.set(cx - topW * 0.1, h + 0.85 + phH / 2, cz - topD * 0.08);
+      ph.castShadow = !isSoftwareGl;
       group.add(ph);
+
+      // Rooftop HVAC chiller units beside penthouse
+      const hvac1 = new THREE.Mesh(hvacGeo, hvacMat);
+      hvac1.position.set(cx + topW * 0.25, h + 1.5, cz + topD * 0.22);
+      const hvac2 = new THREE.Mesh(hvacGeo, hvacMat);
+      hvac2.position.set(cx + topW * 0.25, h + 1.5, cz + topD * 0.02);
+      hvac2.scale.set(0.85, 0.8, 0.85);
+      fineDetailGroup.add(hvac1, hvac2);
+
+      // Signature Indian rooftop blue Sintex water tanks on mid-rise residential/commercial blocks!
+      if (h < 52) {
+        for (let ti = 0; ti < 2; ti++) {
+          const tank = new THREE.Mesh(waterTankGeo, sintexBlueMat);
+          tank.position.set(
+            cx - topW * 0.26 + ti * 2.5,
+            h + 1.85,
+            cz + topD * 0.26
+          );
+          fineDetailGroup.add(tank);
+        }
+        const dish = new THREE.Mesh(dishGeo, hvacMat);
+        dish.position.set(cx + topW * 0.3, h + 1.45, cz - topD * 0.26);
+        dish.rotation.x = 0.72;
+        dish.rotation.z = 0.35;
+        fineDetailGroup.add(dish);
+      }
 
       if (h > 64) {
         const ring = new THREE.Mesh(
-          new THREE.BoxGeometry(w + 0.9, 0.95, d + 0.9),
+          new THREE.BoxGeometry(topW + 1.05, 0.9, topD + 1.05),
           crownAccentMat
         );
-        ring.position.set(cx, h - 1.2, cz);
+        ring.position.set(cx, h - 1.15, cz);
         group.add(ring);
 
         const antH = 12 + rand() * 16;
-        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.4, antH, 6), darkSteelMat);
-        ant.position.set(cx, h + 0.8 + phH + antH / 2, cz);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.42, antH, 8), darkSteelMat);
+        ant.position.set(cx - topW * 0.1, h + 0.85 + phH + antH / 2, cz - topD * 0.08);
         group.add(ant);
-        beaconPositions.push({ x: cx, y: h + 0.8 + phH + antH + 0.5, z: cz });
+        beaconPositions.push({ x: cx - topW * 0.1, y: h + 0.85 + phH + antH + 0.5, z: cz - topD * 0.08 });
       }
     }
   };
@@ -834,7 +1050,10 @@ export function buildCity(
         (bx === 4 && bz === 1) || // Kaveri Tech Park
         (bx === 5 && bz === 2) || // TN Secretariat (Gov District)
         (bx === 3 && bz === 1) || // Active Construction Site
-        (bx === 0 && bz === 4);   // Kollywood Film Production Set
+        (bx === 0 && bz === 4) || // Kollywood Film Production Set
+        (bx === 4 && bz === 5) || // Palavara Santhai Market
+        (bx === 5 && bz === 4) || // Ponmalai Wholesale Market
+        (bx === 5 && bz === 5);   // Coastal Fish Market
       if (isIndiaBlock) {
         continue;
       }
@@ -973,7 +1192,13 @@ export function buildCity(
             const w = 30 + rand() * 6;
             const d = 30 + rand() * 6;
             const h = isMidtown ? 26 + rand() * 44 : 15 + rand() * 26;
-            const style = isMidtown ? Math.floor(rand() * 5) : rand() > 0.35 ? 4 : 2;
+            const style = isMidtown
+              ? Math.floor(rand() * buildingMaterials.length)
+              : rand() > 0.45
+              ? 5
+              : rand() > 0.5
+              ? 4
+              : 6;
             addBuilding(cx + sx, cz + sz, w, d, h, style);
           }
         }
@@ -987,46 +1212,72 @@ export function buildCity(
     }
   }
 
-  // 7. Instanced Two-Tier Organic Trees
+  // 7. Instanced Multi-Limb Organic Trees (flared trunk + branching limbs + 3-cluster varied canopy)
+  const treeMaterials: THREE.Material[] = [];
   if (treePositions.length > 0) {
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 3.8, 7);
-    trunkGeo.translate(0, 1.9, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2e, roughness: 0.95 });
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.52, 4.1, 8);
+    trunkGeo.translate(0, 2.05, 0);
+    const branchGeoL = new THREE.CylinderGeometry(0.09, 0.18, 2.2, 6);
+    branchGeoL.rotateZ(0.62);
+    branchGeoL.translate(-0.78, 3.8, 0.12);
+    const branchGeoR = new THREE.CylinderGeometry(0.08, 0.16, 2.0, 6);
+    branchGeoR.rotateZ(-0.56);
+    branchGeoR.rotateY(0.5);
+    branchGeoR.translate(0.68, 3.9, -0.2);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.96 });
+    treeMaterials.push(trunkMat);
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
+    const branchLInst = new THREE.InstancedMesh(branchGeoL, trunkMat, treePositions.length);
+    const branchRInst = new THREE.InstancedMesh(branchGeoR, trunkMat, treePositions.length);
+    trunkInst.castShadow = !isSoftwareGl;
 
-    const canopyLowerGeo = new THREE.IcosahedronGeometry(2.6, 1);
-    canopyLowerGeo.translate(0, 4.7, 0);
-    const canopyUpperGeo = new THREE.IcosahedronGeometry(1.9, 1);
-    canopyUpperGeo.translate(0.5, 6.4, 0.3);
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 });
+    const canopyLowerGeo = new THREE.IcosahedronGeometry(2.55, 1);
+    canopyLowerGeo.scale(1.18, 0.78, 1.12);
+    canopyLowerGeo.translate(-0.35, 4.75, 0.15);
+    const canopyMidGeo = new THREE.IcosahedronGeometry(2.05, 1);
+    canopyMidGeo.scale(1.1, 0.85, 1.05);
+    canopyMidGeo.translate(0.85, 5.2, -0.45);
+    const canopyUpperGeo = new THREE.IcosahedronGeometry(1.75, 1);
+    canopyUpperGeo.scale(1.05, 0.82, 1.0);
+    canopyUpperGeo.translate(0.1, 6.35, 0.2);
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.02 });
+    treeMaterials.push(canopyMat);
     const canopyInst1 = new THREE.InstancedMesh(canopyLowerGeo, canopyMat, treePositions.length);
-    const canopyInst2 = new THREE.InstancedMesh(canopyUpperGeo, canopyMat, treePositions.length);
+    const canopyInst2 = new THREE.InstancedMesh(canopyMidGeo, canopyMat, treePositions.length);
+    const canopyInst3 = new THREE.InstancedMesh(canopyUpperGeo, canopyMat, treePositions.length);
+    canopyInst1.castShadow = !isSoftwareGl;
+    canopyInst1.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
     const tColor = new THREE.Color();
     treePositions.forEach((t, i) => {
+      const sVar = t.scale * (0.9 + ((i * 7) % 5) * 0.05);
       dummy.position.set(t.x, 0.22, t.z);
-      dummy.scale.set(t.scale, t.scale * (0.9 + (i % 3) * 0.1), t.scale);
-      dummy.rotation.y = i * 1.1;
+      dummy.scale.set(sVar, sVar * (0.92 + (i % 3) * 0.09), sVar);
+      dummy.rotation.y = i * 1.17;
       dummy.updateMatrix();
       trunkInst.setMatrixAt(i, dummy.matrix);
+      branchLInst.setMatrixAt(i, dummy.matrix);
+      branchRInst.setMatrixAt(i, dummy.matrix);
       canopyInst1.setMatrixAt(i, dummy.matrix);
       canopyInst2.setMatrixAt(i, dummy.matrix);
+      canopyInst3.setMatrixAt(i, dummy.matrix);
 
-      tColor.setRGB(0.15 * t.tint, 0.39 * t.tint, 0.17 * t.tint);
+      tColor.setRGB(0.14 * t.tint, 0.36 * t.tint, 0.15 * t.tint);
       canopyInst1.setColorAt(i, tColor);
-      tColor.setRGB(0.2 * t.tint, 0.45 * t.tint, 0.21 * t.tint);
+      tColor.setRGB(0.18 * t.tint, 0.44 * t.tint, 0.18 * t.tint);
       canopyInst2.setColorAt(i, tColor);
+      tColor.setRGB(0.24 * t.tint, 0.51 * t.tint, 0.21 * t.tint);
+      canopyInst3.setColorAt(i, tColor);
     });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    canopyInst1.instanceMatrix.needsUpdate = true;
-    canopyInst2.instanceMatrix.needsUpdate = true;
+    for (const inst of [trunkInst, branchLInst, branchRInst, canopyInst1, canopyInst2, canopyInst3]) {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+    }
     if (canopyInst1.instanceColor) canopyInst1.instanceColor.needsUpdate = true;
     if (canopyInst2.instanceColor) canopyInst2.instanceColor.needsUpdate = true;
-    trunkInst.computeBoundingSphere();
-    canopyInst1.computeBoundingSphere();
-    canopyInst2.computeBoundingSphere();
-    group.add(trunkInst, canopyInst1, canopyInst2);
+    if (canopyInst3.instanceColor) canopyInst3.instanceColor.needsUpdate = true;
+    group.add(trunkInst, branchLInst, branchRInst, canopyInst1, canopyInst2, canopyInst3);
   }
 
   // 8. Instanced Streetlamps
@@ -1131,6 +1382,18 @@ export function buildCity(
   // 12. Build Detailed Tamil Nadu Bazaar District framing Midtown Blvd spawn
   const streetDistrict: IndianStreetDistrict = buildIndianStreetDistrict(scene, textures, isSoftwareGl);
   colliders.push(...streetDistrict.colliders);
+
+  // 13. Build 4 Explorable 3D Temples & Pamba River + 3 Indian Market Districts
+  const temples: TempleComplexes = buildExplorableTemples(scene, textures, isSoftwareGl);
+  colliders.push(...temples.colliders);
+
+  const markets: IndianMarketsWorld = buildIndianMarkets(scene, textures, isSoftwareGl);
+  colliders.push(...markets.colliders);
+
+  const exploreSites: ExploreSiteDef[] = [
+    ...temples.exploreSites,
+    ...markets.exploreSites,
+  ];
 
   const getTrafficLightPhase = (ix: number, iz: number) => {
     const hash = Math.abs(Math.round((ix + iz) * 0.05)) * 3.1;
@@ -1256,6 +1519,8 @@ export function buildCity(
     }
     indiaWorld.update(dt, time, nightFactor);
     streetDistrict.update(time, nightFactor);
+    temples.update(dt, time, nightFactor);
+    markets.update(time, nightFactor);
   };
 
   return {
@@ -1265,6 +1530,7 @@ export function buildCity(
     fuelStations,
     landmarks,
     businesses: indiaWorld.businesses,
+    exploreSites,
     tunnelVolumes,
     waterRects,
     waterMaterial,
@@ -1274,7 +1540,12 @@ export function buildCity(
     getSpeedLimitKmh: indiaWorld.getSpeedLimitKmh,
     getTrafficLightPhase,
     update,
+    setDetailLevel: (showFineDetails: boolean) => {
+      fineDetailGroup.visible = showFineDetails;
+    },
     dispose: () => {
+      markets.dispose();
+      temples.dispose();
       streetDistrict.dispose();
       indiaWorld.dispose();
       group.traverse((obj) => {
@@ -1282,8 +1553,17 @@ export function buildCity(
           (obj as THREE.Mesh).geometry.dispose();
         }
       });
+      waterTankGeo.dispose();
+      hvacGeo.dispose();
+      dishGeo.dispose();
       buildingMaterials.forEach((m) => m.dispose());
       priceBoardMats.forEach((m) => m.dispose());
+      treeMaterials.forEach((m) => m.dispose());
+      trimWarmStoneMat.dispose();
+      trimSlateMat.dispose();
+      sintexBlueMat.dispose();
+      hvacMat.dispose();
+      lobbyGlassMat.dispose();
       terrainMat.dispose();
       roadMaterial.dispose();
       crosswalkMat.dispose();
@@ -1296,6 +1576,11 @@ export function buildCity(
       helipadMat.dispose();
       stationBayMat.dispose();
       stationSignMat.dispose();
+      fuelOrangeMat.dispose();
+      fuelBlueMat.dispose();
+      fuelTileRoofMat.dispose();
+      fuelOfficeWallMat.dispose();
+      fuelBlackMat.dispose();
       pumpDisplayMat.dispose();
       yellowBollardMat.dispose();
       waterMaterial.dispose();

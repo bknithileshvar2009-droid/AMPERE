@@ -38,6 +38,10 @@ export function createDefaultSave(): SaveData {
       armorLevel: 0,
     },
     quality: detectDefaultQuality(),
+    resolutionScale: detectDefaultQuality() === 'high' ? 1.0 : 0.9,
+    drawDistance: detectDefaultQuality() === 'high' ? 1350 : 1050,
+    shadowsEnabled: true,
+    effectsEnabled: true,
     autoCycleTime: true,
     timeOfDay: 17.2,
     weather: 'clear' as WeatherMode,
@@ -69,9 +73,36 @@ export function loadSaveData(): SaveData {
         ? Math.max(0.75, Math.min(1.65, parsed.cameraDistance))
         : 1.0;
 
+    const validQuality: GraphicsQuality =
+      parsed.quality === 'low' ||
+      parsed.quality === 'medium' ||
+      parsed.quality === 'high' ||
+      parsed.quality === 'ultra'
+        ? parsed.quality
+        : defaults.quality;
+    const resScale =
+      typeof parsed.resolutionScale === 'number' && Number.isFinite(parsed.resolutionScale)
+        ? Math.max(0.65, Math.min(1.5, parsed.resolutionScale))
+        : defaults.resolutionScale;
+    const drawDist =
+      typeof parsed.drawDistance === 'number' && Number.isFinite(parsed.drawDistance)
+        ? Math.max(550, Math.min(1650, parsed.drawDistance))
+        : defaults.drawDistance;
+
     return {
       ...defaults,
       ...parsed,
+      quality: validQuality,
+      resolutionScale: resScale,
+      drawDistance: drawDist,
+      shadowsEnabled:
+        typeof parsed.shadowsEnabled === 'boolean'
+          ? parsed.shadowsEnabled
+          : defaults.shadowsEnabled,
+      effectsEnabled:
+        typeof parsed.effectsEnabled === 'boolean'
+          ? parsed.effectsEnabled
+          : defaults.effectsEnabled,
       fuelL: savedFuel,
       cameraDistance: camDist,
       vehicle: {

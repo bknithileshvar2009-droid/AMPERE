@@ -92,11 +92,11 @@ export function createPlayerVehicle(
 
   const paintMaterial = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(initialCustom.paintHex),
-    metalness: 0.78,
-    roughness: 0.18,
+    metalness: 0.82,
+    roughness: 0.16,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.5,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.85,
   });
 
   const carbonMat = new THREE.MeshStandardMaterial({
@@ -113,14 +113,15 @@ export function createPlayerVehicle(
   });
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0b1623,
-    metalness: 0.12,
-    roughness: 0.05,
+    color: 0x091522,
+    metalness: 0.18,
+    roughness: 0.04,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
+    clearcoatRoughness: 0.03,
     transparent: true,
-    opacity: 0.84,
-    envMapIntensity: 1.75,
+    opacity: 0.82,
+    depthWrite: false,
+    envMapIntensity: 2.0,
   });
 
   const interiorMat = new THREE.MeshStandardMaterial({
@@ -257,17 +258,48 @@ export function createPlayerVehicle(
   canopyMesh.renderOrder = 2;
   bodyGroup.add(canopyMesh);
 
-  // Roof rails + window beltline chrome trim
+  // Roof rails + A-pillars + B-pillars + window beltline chrome trim
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.065, 1.66), paintMaterial);
     rail.position.set(side * 0.68, 1.3, 0.32);
     rail.rotation.x = -0.05;
     bodyGroup.add(rail);
 
+    // Sculpted A-pillar framing windshield
+    const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.055, 0.78), carbonMat);
+    aPillar.position.set(side * 0.76, 1.15, -0.78);
+    aPillar.rotation.x = 0.56;
+    aPillar.rotation.y = side * -0.14;
+    bodyGroup.add(aPillar);
+
+    // Blacked-out B-pillar dividing front/rear glass
+    const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.12), carbonMat);
+    bPillar.position.set(side * 0.81, 1.14, 0.24);
+    bPillar.rotation.z = side * 0.22;
+    bodyGroup.add(bPillar);
+
+    // Flush aero door handle + subtle chrome beltline trim
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.032, 0.22), trimChromeMat);
+    handle.position.set(side * 1.02, 0.76, 0.28);
+    bodyGroup.add(handle);
+
     const trim = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 2.38), trimChromeMat);
     trim.position.set(side * 0.86, 0.94, 0.14);
     bodyGroup.add(trim);
   }
+
+  // Sculpted rear engine deck cooling louvers
+  for (let i = 0; i < 4; i++) {
+    const louver = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.026, 0.09), carbonMat);
+    louver.position.set(0, 1.01 - i * 0.035, 1.56 + i * 0.16);
+    louver.rotation.x = 0.24;
+    bodyGroup.add(louver);
+  }
+
+  // Subtle charge-port cap seam on left rear fender
+  const chargePort = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.11, 0.18), accentMaterial);
+  chargePort.position.set(-1.03, 0.78, 1.06);
+  bodyGroup.add(chargePort);
 
   // Windshield wiper detail
   const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.02, 0.03), carbonMat);
@@ -335,10 +367,23 @@ export function createPlayerVehicle(
   bodyGroup.add(noseLightStrip);
 
   for (const side of [-1, 1]) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.14), headlightMaterial);
-    blade.position.set(side * 0.68, 0.62, -2.29);
+    // Dark recessed headlight housing + dual projector optics
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.085, 0.16), carbonMat);
+    housing.position.set(side * 0.68, 0.62, -2.28);
+    housing.rotation.y = side * -0.32;
+    bodyGroup.add(housing);
+
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.14), headlightMaterial);
+    blade.position.set(side * 0.68, 0.635, -2.29);
     blade.rotation.y = side * -0.32;
     bodyGroup.add(blade);
+
+    for (const pOff of [-0.1, 0.1]) {
+      const proj = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.04, 12), headlightMaterial);
+      proj.rotation.x = Math.PI / 2;
+      proj.position.set(side * 0.68 + pOff, 0.61, -2.36);
+      bodyGroup.add(proj);
+    }
 
     const fInd = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.045, 0.09),
@@ -383,35 +428,52 @@ export function createPlayerVehicle(
   rearLip.rotation.x = 0.18;
   bodyGroup.add(rearLip);
 
-  // Rear Twin Vector-Thrust Nozzles + Plumes
+  // Rear full-width LED tail light bar + F1 center rain brake LED
+  const f1Brake = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.06), brakeLightMaterial);
+  f1Brake.position.set(0, 0.25, 2.47);
+  bodyGroup.add(f1Brake);
+
+  // Rear Twin Vector-Thrust Nozzles + Dual-Layer Plasma Plumes (bright core + colored outer halo)
   const rearThrusters: THREE.Mesh[] = [];
-  const thrusterCoreGeo = new THREE.ConeGeometry(0.145, 1.4, 12);
-  thrusterCoreGeo.rotateX(Math.PI / 2);
-  thrusterCoreGeo.translate(0, 0, 0.7);
+  const thrusterOuterGeo = new THREE.ConeGeometry(0.155, 1.5, 14);
+  thrusterOuterGeo.rotateX(Math.PI / 2);
+  thrusterOuterGeo.translate(0, 0, 0.75);
+  const thrusterInnerGeo = new THREE.ConeGeometry(0.08, 0.92, 12);
+  thrusterInnerGeo.rotateX(Math.PI / 2);
+  thrusterInnerGeo.translate(0, 0, 0.46);
   const thrusterMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(initialCustom.accentHex),
     transparent: true,
-    opacity: 0.74,
+    opacity: 0.72,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const thrusterCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xeef8ff,
+    transparent: true,
+    opacity: 0.92,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
 
   for (const side of [-1, 1]) {
     const housing = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.185, 0.225, 0.36, 16),
+      new THREE.CylinderGeometry(0.185, 0.225, 0.36, 18),
       carbonMat
     );
     housing.rotation.x = Math.PI / 2;
     housing.position.set(side * 0.52, 0.48, 2.32);
     bodyGroup.add(housing);
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.022, 8, 20), accentMaterial);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.022, 8, 22), accentMaterial);
     ring.position.set(side * 0.52, 0.48, 2.47);
     bodyGroup.add(ring);
 
-    const plume = new THREE.Mesh(thrusterCoreGeo, thrusterMat);
+    const plume = new THREE.Mesh(thrusterOuterGeo, thrusterMat);
     plume.position.set(side * 0.52, 0.48, 2.46);
     plume.visible = false;
+    const innerCore = new THREE.Mesh(thrusterInnerGeo, thrusterCoreMat);
+    plume.add(innerCore);
     bodyGroup.add(plume);
     rearThrusters.push(plume);
   }
@@ -455,11 +517,22 @@ export function createPlayerVehicle(
   const yokeHub = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.05), accentMaterial);
   yoke.add(yokeHub);
 
-  // Sport seats + headrests
+  // Subtle cockpit ambient LED strip across dashboard
+  const dashAmbient = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.016, 0.025), accentMaterial);
+  dashAmbient.position.set(0, 0.04, 0.26);
+  dashGroup.add(dashAmbient);
+
+  // Sport bucket seats with side bolsters + headrests
   for (const s of [-1, 1]) {
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), interiorMat);
     seat.position.set(s * 0.36, 0.72, 0.18);
     bodyGroup.add(seat);
+    for (const bs of [-1, 1]) {
+      const bolster = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.12), interiorMat);
+      bolster.position.set(s * 0.36 + bs * 0.22, 0.76, 0.05);
+      bolster.rotation.y = bs * -0.25;
+      bodyGroup.add(bolster);
+    }
     const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.12), interiorMat);
     headrest.position.set(s * 0.36, 1.06, 0.34);
     bodyGroup.add(headrest);
@@ -835,6 +908,7 @@ export function createPlayerVehicle(
       });
       leftIndMat.dispose();
       rightIndMat.dispose();
+      thrusterCoreMat.dispose();
       dashTexture.dispose();
     },
   };

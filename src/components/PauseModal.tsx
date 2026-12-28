@@ -14,6 +14,10 @@ interface PauseModalProps {
   onStartMission: (id: MissionId) => void;
   onOpenGarage: () => void;
   onSetQuality: (q: GraphicsQuality) => void;
+  onSetResolutionScale: (scale: number) => void;
+  onSetDrawDistance: (dist: number) => void;
+  onSetShadowsEnabled: (enabled: boolean) => void;
+  onSetEffectsEnabled: (enabled: boolean) => void;
   onSetWeather: (w: WeatherMode) => void;
   onSetTime: (h: number) => void;
   onSetAutoCycle: (enabled: boolean) => void;
@@ -35,6 +39,10 @@ export function PauseModal({
   onStartMission,
   onOpenGarage,
   onSetQuality,
+  onSetResolutionScale,
+  onSetDrawDistance,
+  onSetShadowsEnabled,
+  onSetEffectsEnabled,
   onSetWeather,
   onSetTime,
   onSetAutoCycle,
@@ -174,10 +182,10 @@ export function PauseModal({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium text-slate-200">Graphics Quality</span>
-                <span className="text-slate-400">Resolution, shadows & traffic density</span>
+                <span className="text-slate-400">Presets tune shadows, LOD &amp; traffic</span>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+              <div className="grid grid-cols-4 gap-2">
+                {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -192,6 +200,68 @@ export function PauseModal({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Granular Graphics Tuning (Mobile Performance Controls) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.02]">
+              <div>
+                <div className="flex items-center justify-between text-[11px] mb-1.5">
+                  <span className="font-medium text-slate-200">Resolution Scale</span>
+                  <span className="font-display tabular-nums text-sky-300">
+                    {Math.round(hud.resolutionScale * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.65}
+                  max={1.5}
+                  step={0.05}
+                  value={hud.resolutionScale}
+                  onChange={(e) => onSetResolutionScale(parseFloat(e.target.value))}
+                  className="sky-slider w-full"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between text-[11px] mb-1.5">
+                  <span className="font-medium text-slate-200">Draw Distance</span>
+                  <span className="font-display tabular-nums text-sky-300">
+                    {Math.round(hud.drawDistance)}m
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={550}
+                  max={1650}
+                  step={50}
+                  value={hud.drawDistance}
+                  onChange={(e) => onSetDrawDistance(parseFloat(e.target.value))}
+                  className="sky-slider w-full"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => onSetShadowsEnabled(!hud.shadowsEnabled)}
+                className={`flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                  hud.shadowsEnabled
+                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                    : 'border-white/10 text-slate-400 hover:bg-white/5'
+                }`}
+              >
+                <span>Shadows</span>
+                <span>{hud.shadowsEnabled ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetEffectsEnabled(!hud.effectsEnabled)}
+                className={`flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                  hud.effectsEnabled
+                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                    : 'border-white/10 text-slate-400 hover:bg-white/5'
+                }`}
+              >
+                <span>Atmosphere &amp; FX</span>
+                <span>{hud.effectsEnabled ? 'On' : 'Off'}</span>
+              </button>
             </div>
 
             {/* Weather (Clear / Cloudy / Rain / Storm) */}

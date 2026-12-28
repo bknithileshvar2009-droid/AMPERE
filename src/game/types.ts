@@ -6,7 +6,7 @@ export type CameraMode = 'third' | 'cockpit' | 'cinematic';
 
 export type WeatherMode = 'clear' | 'cloudy' | 'rain' | 'storm';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
 export type PaintFinish = 'gloss' | 'satin' | 'matte';
 
@@ -70,7 +70,15 @@ export type NpcRole =
   | 'tourist'
   | 'pilgrim'
   | 'film_crew'
-  | 'assistance';
+  | 'assistance'
+  | 'priest'
+  | 'musician'
+  | 'volunteer'
+  | 'fish_vendor'
+  | 'veg_vendor'
+  | 'fruit_vendor'
+  | 'flower_vendor'
+  | 'wholesale';
 
 export interface NpcProfile {
   id: string;
@@ -82,11 +90,42 @@ export interface NpcProfile {
   tip: string;
 }
 
+export interface NpcDialogueChoice {
+  id: string;
+  label: string;
+  sublabel?: string;
+  tone: 'neutral' | 'bargain' | 'buy' | 'temple' | 'info' | 'support';
+}
+
 export interface NpcInteractionState {
   profile: NpcProfile;
   friendship: number; // 0..100
   relationLabel: 'New' | 'Acquaintance' | 'Friend' | 'Partner';
   lastReply: string | null;
+  tamilLine?: string | null;
+  memoryNote?: string | null;
+  choices: NpcDialogueChoice[];
+  negotiatedPrice?: number | null;
+}
+
+export interface ExploreSiteDef {
+  id: string;
+  name: string;
+  tamilName: string;
+  kind: 'temple' | 'market';
+  entranceX: number;
+  entranceZ: number;
+  entranceRadius: number;
+  walkSpawnX: number;
+  walkSpawnY: number;
+  walkSpawnZ: number;
+  walkSpawnYaw: number;
+  bellX?: number;
+  bellY?: number;
+  bellZ?: number;
+  sanctumX?: number;
+  sanctumZ?: number;
+  hoursLabel: string;
 }
 
 export interface PoliceState {
@@ -117,6 +156,10 @@ export interface SaveData {
   bestTimes: Record<string, number>;
   vehicle: VehicleCustomization;
   quality: GraphicsQuality;
+  resolutionScale: number; // 0.65..1.5
+  drawDistance: number; // 550..1650
+  shadowsEnabled: boolean;
+  effectsEnabled: boolean;
   autoCycleTime: boolean;
   timeOfDay: number; // 0..24
   weather: WeatherMode;
@@ -199,7 +242,7 @@ export interface MissionDef {
 export interface MapMarker {
   x: number;
   z: number;
-  kind: 'landmark' | 'pad' | 'fuel' | 'checkpoint' | 'business' | 'temple' | 'beach' | 'hill' | 'police';
+  kind: 'landmark' | 'pad' | 'fuel' | 'checkpoint' | 'business' | 'temple' | 'beach' | 'hill' | 'police' | 'market';
   discovered?: boolean;
   label?: string;
 }
@@ -257,6 +300,10 @@ export interface HudSnapshot {
   fpsWarning: boolean;
   vehicle: VehicleCustomization;
   quality: GraphicsQuality;
+  resolutionScale: number;
+  drawDistance: number;
+  shadowsEnabled: boolean;
+  effectsEnabled: boolean;
   autoCycleTime: boolean;
   muted: boolean;
   showTouchControls: boolean;
@@ -278,6 +325,12 @@ export interface HudSnapshot {
   socialNetworkCount: number;
   visitedBusinessCount: number;
   investigationsSolved: number;
+  // Walking / Temple & Market exploration state
+  isWalking: boolean;
+  nearExploreSite: ExploreSiteDef | null;
+  activeExploreSite: ExploreSiteDef | null;
+  nearBell: boolean;
+  nearSanctum: boolean;
 }
 
 export interface ControlState {

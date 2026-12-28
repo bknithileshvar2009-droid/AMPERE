@@ -34,7 +34,11 @@ interface RoleStyle {
   pants: number;
   skin: number;
   hat?: number;
-  prop?: 'helmet' | 'box' | 'briefcase' | 'clipboard' | 'turban' | 'baton' | 'camera' | 'brick';
+  isFemale?: boolean;
+  sareeBorder?: number;
+  veshti?: boolean;
+  vibhuti?: boolean;
+  prop?: 'helmet' | 'box' | 'briefcase' | 'clipboard' | 'turban' | 'baton' | 'camera' | 'brick' | 'tray' | 'drum' | 'garland' | 'crate';
 }
 
 const SKIN_TONES = [0x8d5524, 0xa86f3f, 0x764522, 0xc68642];
@@ -43,18 +47,26 @@ const ROLE_STYLES: Record<NpcRole, RoleStyle> = {
   pedestrian: { shirt: 0x0ea5e9, pants: 0x1e293b, skin: 0x9c6638 },
   businessman: { shirt: 0x334155, pants: 0x0f172a, skin: 0xa86f3f, prop: 'briefcase' },
   construction: { shirt: 0xf97316, pants: 0x1e3a8a, skin: 0x8d5524, hat: 0xfacc15, prop: 'brick' },
-  shopkeeper: { shirt: 0xfef3c7, pants: 0x7c2d12, skin: 0x9c6638, prop: 'clipboard' },
+  shopkeeper: { shirt: 0xfef3c7, pants: 0xf8fafc, skin: 0x9c6638, veshti: true, prop: 'clipboard' },
   restaurant: { shirt: 0xf8fafc, pants: 0x991b1b, skin: 0x8d5524, hat: 0xf8fafc },
   police: { shirt: 0xb59f6b, pants: 0x9c844c, skin: 0x8d5524, hat: 0x6b562d, prop: 'baton' },
   traffic_police: { shirt: 0xf8fafc, pants: 0x1e293b, skin: 0x9c6638, hat: 0xf8fafc, prop: 'baton' },
   doctor: { shirt: 0xf8fafc, pants: 0x0f766e, skin: 0xc68642, prop: 'clipboard' },
-  teacher: { shirt: 0x6366f1, pants: 0x1f2937, skin: 0xa86f3f, prop: 'clipboard' },
+  teacher: { shirt: 0x6366f1, pants: 0x1f2937, skin: 0xa86f3f, isFemale: true, sareeBorder: 0xfacc15, prop: 'clipboard' },
   student: { shirt: 0x38bdf8, pants: 0x1e293b, skin: 0xb57c4b, prop: 'box' },
   delivery: { shirt: 0xef4444, pants: 0x111827, skin: 0x8d5524, hat: 0xef4444, prop: 'box' },
   tourist: { shirt: 0x10b981, pants: 0xd6d3d1, skin: 0xc68642, hat: 0xfde68a },
-  pilgrim: { shirt: 0xea580c, pants: 0xfef9c3, skin: 0x8d5524 },
+  pilgrim: { shirt: 0xf8fafc, pants: 0xea580c, skin: 0x8d5524, veshti: true, vibhuti: true },
   film_crew: { shirt: 0x111827, pants: 0x374151, skin: 0x9c6638, hat: 0xdc2626, prop: 'camera' },
   assistance: { shirt: 0x7c6f64, pants: 0x44403c, skin: 0x8d5524 },
+  priest: { shirt: 0x8d5524, pants: 0xea580c, skin: 0x8d5524, veshti: true, vibhuti: true, prop: 'tray' },
+  musician: { shirt: 0xfef3c7, pants: 0xf8fafc, skin: 0x9c6638, veshti: true, prop: 'drum' },
+  volunteer: { shirt: 0xf97316, pants: 0xf8fafc, skin: 0xa86f3f, veshti: true, prop: 'clipboard' },
+  fish_vendor: { shirt: 0x0284c7, pants: 0x0f766e, skin: 0x8d5524, isFemale: true, sareeBorder: 0xfde047, prop: 'crate' },
+  veg_vendor: { shirt: 0xfef9c3, pants: 0x9d174d, skin: 0x9c6638, isFemale: true, sareeBorder: 0xbe185d, prop: 'crate' },
+  fruit_vendor: { shirt: 0xf97316, pants: 0x15803d, skin: 0x8d5524, isFemale: true, sareeBorder: 0xfacc15, prop: 'crate' },
+  flower_vendor: { shirt: 0xec4899, pants: 0xf59e0b, skin: 0x9c6638, isFemale: true, sareeBorder: 0xfef08a, prop: 'garland' },
+  wholesale: { shirt: 0xe2e8f0, pants: 0xf8fafc, skin: 0x8d5524, veshti: true, prop: 'box' },
 };
 
 const SHIRT_VARS = [0x0ea5e9, 0xec4899, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xef4444, 0xfef3c7];
@@ -107,6 +119,24 @@ const NPC_SEED_LIST: Array<{
   { id: 'fisherman_ramesh', name: 'Senthil', role: 'shopkeeper', roleLabel: 'Coastal Fisherman', district: 'Rameswaram Village', x: 616, z: 72, radius: 14, routine: 'walk', greeting: 'The sea breeze across Pamban Bridge is wonderful today!', tip: 'You can fly or drive across Pamban straight to the island.' },
   { id: 'tourist_maya', name: 'Maya', role: 'tourist', roleLabel: 'Travel Photographer', district: 'Marina Beach', x: 444, z: 274, radius: 16, routine: 'walk', greeting: 'Sunrise at Marina Beach is pure magic!', tip: 'Try Clear or Golden Hour weather in Pause settings.' },
   { id: 'swami_kerala', name: 'Gopi', role: 'pilgrim', roleLabel: 'Hill Pilgrim', district: 'Sabarimala Hills', x: -545, z: -4, radius: 12, routine: 'pray', greeting: 'Swamiye Saranam! Welcome to the forested hills.', tip: 'You can land on the ridge helipad or drive the ghat road.', yOverride: 23.2 },
+  // INSIDE TEMPLE INTERIORS (Priests, Musicians, Volunteers, Devotees)
+  { id: 'priest_srirangam', name: 'Bhattar Sundararajan', role: 'priest', roleLabel: 'Head Priest · Srirangam', district: 'Srirangam Temple', x: -120, z: -546, radius: 1.4, routine: 'pray', greeting: 'Om Namo Narayanaya! Welcome to the sacred mandala hall.', tip: 'Built by generations of Dravidian artisans, this hall stays cool year-round.', yOverride: 0.45 },
+  { id: 'musician_srirangam', name: 'Nadaswaram Balaji', role: 'musician', roleLabel: 'Temple Musician', district: 'Srirangam Temple', x: -125, z: -528, radius: 1.2, routine: 'work', greeting: 'May the morning ragas bring peace to your journey.', tip: 'Ring the hanging brass bell ahead before offering prayers.', yOverride: 0.45 },
+  { id: 'priest_thiruvanaikaval', name: 'Shivachariyar Subramani', role: 'priest', roleLabel: 'Temple Priest', district: 'Thiruvanaikaval Temple', x: 120, z: -501, radius: 1.2, routine: 'pray', greeting: 'Om Namah Shivaya! Feel the serene breeze from the water element shrine.', tip: 'The stepped tank outside reflects the morning gopuram.', yOverride: 0.45 },
+  { id: 'priest_rameswaram', name: 'Gurukkal Ramnath', role: 'priest', roleLabel: 'Priest · Rameswaram', district: 'Rameswaram Temple', x: 647, z: 60, radius: 1.2, routine: 'pray', greeting: 'Vanakkam! Walk peacefully under the painted endless corridor.', tip: 'Pamban Sea Bridge links this sacred island back to the mainland.', yOverride: 0.45 },
+  { id: 'vol_rameswaram', name: 'Karthikeyan', role: 'volunteer', roleLabel: 'Temple Volunteer', district: 'Rameswaram Temple', x: 625, z: 58, radius: 1.6, routine: 'work', greeting: 'Please keep right along the queue rail for smooth darshan.', tip: 'Light an oil lamp near the inner shrine before departing.', yOverride: 0.45 },
+  { id: 'priest_sabarimala', name: 'Melsanthi Nair', role: 'priest', roleLabel: 'Priest · Sabarimala', district: 'Sabarimala Temple', x: -576, z: 0, radius: 1.0, routine: 'pray', greeting: 'Swamiye Saranam Ayyappa! Welcome atop the sacred Western Ghats.', tip: 'The flowing Pamba River lies below at the foot of the ghat climb.', yOverride: 23.45 },
+  // PALAVARA SANTHAI MARKET (180, 300)
+  { id: 'veg_anbu', name: 'Lakshmi Amma', role: 'veg_vendor', roleLabel: 'Vegetable Vendor', district: 'Palavara Santhai', x: 170, z: 282, radius: 1.0, routine: 'work', greeting: 'Fresh tomatoes, carrots and greens picked before dawn!', tip: 'Feel free to bargain kindly — regulars always get a fair rate.' },
+  { id: 'veg_saroja', name: 'Saroja', role: 'veg_vendor', roleLabel: 'Grocery & Onion Stall', district: 'Palavara Santhai', x: 170, z: 295, radius: 1.0, routine: 'work', greeting: 'Farm onions, brinjals and cabbages right here!', tip: 'Bulk sacks are cheaper at Ponmalai Wholesale Market east of here.' },
+  { id: 'fruit_kamala', name: 'Kamala', role: 'fruit_vendor', roleLabel: 'Fruit Vendor', district: 'Palavara Santhai', x: 190, z: 282, radius: 1.0, routine: 'work', greeting: 'Honey-sweet Madurai mangoes and bananas!', tip: 'Fresh fruit restores your travel morale right away.' },
+  { id: 'flower_valli', name: 'Valli', role: 'flower_vendor', roleLabel: 'Flower Vendor', district: 'Palavara Santhai', x: 190, z: 295, radius: 1.0, routine: 'work', greeting: 'Fresh jasmine strings and bright marigold temple garlands!', tip: 'Many devotees carry a garland north to Srirangam.' },
+  // PONMALAI WHOLESALE SANTHAI (300, 180)
+  { id: 'whole_murugan', name: 'Thangavel', role: 'wholesale', roleLabel: 'Wholesale Trader', district: 'Ponmalai Wholesale', x: 288, z: 170, radius: 1.2, routine: 'work', greeting: 'Bulk onion sacks and spice crates straight from the farms!', tip: 'Try negotiating on bulk sacks for the best city rate.' },
+  { id: 'whole_rajan', name: 'Suresh', role: 'wholesale', roleLabel: 'Produce Merchant', district: 'Ponmalai Wholesale', x: 312, z: 172, radius: 1.2, routine: 'work', greeting: 'Morning wholesale rush! Fresh loads every hour.', tip: 'The Coastal Fish Market sits just one block south.' },
+  // COASTAL FISH MARKET (300, 300)
+  { id: 'fish_mari', name: 'Mariselvi', role: 'fish_vendor', roleLabel: 'Fresh Fish Vendor', district: 'Coastal Fish Market', x: 291, z: 286, radius: 1.0, routine: 'work', greeting: 'Fresh morning catch! Seer fish straight off the boats!', tip: 'Rameswaram fishing boats bring the freshest catch east of Marina Beach.' },
+  { id: 'fish_kaveri', name: 'Pachaiammal', role: 'fish_vendor', roleLabel: 'Seafood Vendor', district: 'Coastal Fish Market', x: 309, z: 292, radius: 1.0, routine: 'work', greeting: 'Silvery pomfret and sea prawns on ice — ask for a good price!', tip: 'Watch your step on the wet concrete market floor.' },
 ];
 
 export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem {
@@ -200,6 +230,34 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
       root.add(hat);
     }
 
+    // Authentic South Indian attire: saree pallu + hair bun for female roles, veshti wrap & vibhuti marks
+    if (st.isFemale) {
+      const palluMat = makeMat(st.sareeBorder ?? 0xfacc15, 0.72);
+      const pallu = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.58, 0.08), palluMat);
+      pallu.position.set(0.06, 1.0, 0.14);
+      pallu.rotation.z = 0.28;
+      const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.62, 8), pantsMat);
+      skirt.position.set(0, 0.38, 0);
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 6), hairMat);
+      bun.position.set(0, 1.5, -0.17);
+      const jasmineRing = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 5, 10), makeMat(0xfefce8, 0.8));
+      jasmineRing.position.set(0, 1.5, -0.16);
+      root.add(pallu, skirt, bun, jasmineRing);
+    } else if (st.veshti) {
+      const veshti = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.26, 0.54, 8), pantsMat);
+      veshti.position.set(0, 0.42, 0);
+      const border = new THREE.Mesh(new THREE.CylinderGeometry(0.262, 0.265, 0.06, 8), makeMat(0xeab308, 0.5));
+      border.position.set(0, 0.18, 0);
+      root.add(veshti, border);
+    }
+
+    if (st.vibhuti) {
+      const ashMat = makeMat(0xf8fafc, 0.9);
+      const ash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.03), ashMat);
+      ash.position.set(0, 1.55, 0.172);
+      root.add(ash);
+    }
+
     if (routine === 'sit') {
       // Dignified seated resting posture along sidewalk curb/shade
       torso.position.y = 0.62;
@@ -239,6 +297,23 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
       const bag = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.38), makeMat(0x451a03, 0.55));
       bag.position.set(0, -0.52, 0.04);
       rightArm.add(bag);
+    } else if (st.prop === 'tray') {
+      const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.05, 10), makeMat(0xeab308, 0.28));
+      tray.position.set(0, -0.35, 0.22);
+      rightArm.add(tray);
+    } else if (st.prop === 'drum') {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.34, 8), makeMat(0x92400e, 0.65));
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(0, -0.35, 0.2);
+      rightArm.add(drum);
+    } else if (st.prop === 'garland') {
+      const gar = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.04, 5, 10), makeMat(0xf97316, 0.78));
+      gar.position.set(0, -0.45, 0.1);
+      rightArm.add(gar);
+    } else if (st.prop === 'crate') {
+      const cr = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.28), makeMat(0x0284c7, 0.5));
+      cr.position.set(0, -0.42, 0.16);
+      rightArm.add(cr);
     }
 
     const baseY = yOverride ?? city.getGroundHeight(bx, bz, 4);

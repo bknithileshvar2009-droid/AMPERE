@@ -695,17 +695,18 @@ export function buildIndiaWorld(
     group.add(g);
 
     const tierH = totalH / (tiers + 1.4);
-    // Granite gateway base with real dark arch recess
-    const base = new THREE.Mesh(new THREE.BoxGeometry(baseW, tierH * 1.4, baseD), sandstoneMat);
-    base.position.y = tierH * 0.7;
-    base.castShadow = !isSoftwareGl;
-    g.add(base);
-    const gate = new THREE.Mesh(
-      new THREE.BoxGeometry(baseW * 0.34, tierH * 1.05, baseD + 0.3),
-      darkSteelMat
-    );
-    gate.position.y = tierH * 0.52;
-    g.add(gate);
+    // Granite gateway base with real OPEN walkable center archway!
+    const archW = baseW * 0.36;
+    const pierW = (baseW - archW) / 2;
+    for (const s of [-1, 1]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(pierW, tierH * 1.4, baseD), sandstoneMat);
+      pier.position.set(s * (archW / 2 + pierW / 2), tierH * 0.7, 0);
+      pier.castShadow = !isSoftwareGl;
+      g.add(pier);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(archW + 0.4, tierH * 0.35, baseD), sandstoneMat);
+    lintel.position.set(0, tierH * 1.225, 0);
+    g.add(lintel);
 
     let y = tierH * 1.4;
     for (let i = 0; i < tiers; i++) {
@@ -732,15 +733,32 @@ export function buildIndiaWorld(
       g.add(kal);
     }
 
-    colliders.push({
-      minX: x - baseW * 0.45,
-      maxX: x + baseW * 0.45,
-      minY: 0,
-      maxY: totalH,
-      minZ: z - baseD * 0.45,
-      maxZ: z + baseD * 0.45,
-      kind: 'building',
-    });
+    // Split colliders into left & right jambs so center archway stays walkable & open
+    const isRotated = Math.abs(Math.sin(rotY)) > 0.5;
+    for (const s of [-1, 1]) {
+      const off = s * (archW / 2 + pierW / 2);
+      if (isRotated) {
+        colliders.push({
+          minX: x - baseD * 0.45,
+          maxX: x + baseD * 0.45,
+          minY: 0,
+          maxY: tierH * 1.4,
+          minZ: z + off - pierW * 0.48,
+          maxZ: z + off + pierW * 0.48,
+          kind: 'building',
+        });
+      } else {
+        colliders.push({
+          minX: x + off - pierW * 0.48,
+          maxX: x + off + pierW * 0.48,
+          minY: 0,
+          maxY: tierH * 1.4,
+          minZ: z - baseD * 0.45,
+          maxZ: z + baseD * 0.45,
+          kind: 'building',
+        });
+      }
+    }
   };
 
   // North Approach Roadway connecting city to Srirangam & Thiruvanaikaval
@@ -766,12 +784,7 @@ export function buildIndiaWorld(
     wall.position.set(wx, 3.8, wz);
     group.add(wall);
   }
-  const sanctum1 = new THREE.Mesh(new THREE.BoxGeometry(34, 14, 28), sandstoneMat);
-  sanctum1.position.set(-120, 7, -536);
-  const vimanam1 = new THREE.Mesh(new THREE.ConeGeometry(9, 14, 4), goldMat);
-  vimanam1.position.set(-120, 21, -536);
-  vimanam1.rotation.y = Math.PI / 4;
-  group.add(sanctum1, vimanam1);
+  // Detailed enterable Srirangam Mandapam & Sanctum built by temples.ts at (-120, -536)
   addSignboard(group, 'SRIRANGAM', 'Sacred Rajagopuram District', '#3b150d', '#fef3c7', '#f59e0b', -120, 12, -460, 24, 5.2, 0);
 
   // 2. THIRUVANAIKAVAL SACRED TANK & TEMPLE (120, -515)
@@ -876,18 +889,8 @@ export function buildIndiaWorld(
   island.receiveShadow = true;
   group.add(island);
 
-  // Rameswaram Temple Corridor + Gopuram
+  // Rameswaram Gopuram (endless painted mandala corridor built by temples.ts at (632, 60))
   buildGopuram(662, 60, 6, 30, 18, 52, -Math.PI / 2);
-  for (let i = 0; i < 6; i++) {
-    for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.5, 1.4), sandstoneMat);
-      pillar.position.set(624 + i * 5.2, 3.8, 60 + side * 6.5);
-      group.add(pillar);
-    }
-  }
-  const corridorRoof = new THREE.Mesh(new THREE.BoxGeometry(32, 0.9, 15.5), sandstoneMat);
-  corridorRoof.position.set(637, 7.8, 60);
-  group.add(corridorRoof);
 
   // Rameswaram Island Coastal Village huts & fishing boats
   for (let h = 0; h < 7; h++) {
@@ -1022,16 +1025,7 @@ export function buildIndiaWorld(
   sabaCourt.position.y = -0.35;
   sabaGroup.add(sabaCourt);
 
-  // Traditional Kerala sloped tiled roof shrine (Sreekovil)
-  const shrine = new THREE.Mesh(new THREE.BoxGeometry(22, 10, 22), creamWallMat);
-  shrine.position.set(-14, 5, 0);
-  const keralaRoof1 = new THREE.Mesh(new THREE.ConeGeometry(19, 8.5, 4), tileRoofMat);
-  keralaRoof1.position.set(-14, 13.8, 0);
-  keralaRoof1.rotation.y = Math.PI / 4;
-  const keralaRoofGold = new THREE.Mesh(new THREE.ConeGeometry(4.2, 4.2, 4), goldMat);
-  keralaRoofGold.position.set(-14, 19.6, 0);
-  keralaRoofGold.rotation.y = Math.PI / 4;
-  sabaGroup.add(shrine, keralaRoof1, keralaRoofGold);
+  // Detailed golden-gabled Kerala Srikovil & iron queue built by temples.ts at (-576, 23.15, 0)
 
   // Pathinettam Padi (18 gleaming golden sacred steps facing east!)
   for (let s = 0; s < 18; s++) {

@@ -153,6 +153,16 @@ export function MiniMap({
                 </g>
               );
             }
+            if (m.kind === 'market') {
+              return (
+                <g key={`mkt-${idx}`} transform={`translate(${mx}, ${my})`}>
+                  <rect x={-3.8} y={-3.8} width={7.6} height={7.6} rx={1.5} fill="#10b981" stroke="#08101c" strokeWidth={0.8} />
+                  <text x={0} y={2.1} textAnchor="middle" fontSize="4.8" fontWeight="700" fill="#08101c">
+                    M
+                  </text>
+                </g>
+              );
+            }
             if (m.kind === 'business') {
               return <rect key={`biz-${idx}`} x={mx - 2.3} y={my - 2.3} width={4.6} height={4.6} fill="#a855f7" rx={1} opacity={0.85} />;
             }

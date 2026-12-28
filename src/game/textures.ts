@@ -39,6 +39,12 @@ export interface TextureLibrary {
   tileRoofMap: THREE.CanvasTexture;
   pavementTileMap: THREE.CanvasTexture;
   shutterMap: THREE.CanvasTexture;
+  templeMandalaCeilingMap: THREE.CanvasTexture;
+  carvedGraniteMap: THREE.CanvasTexture;
+  carvedGraniteBump: THREE.CanvasTexture;
+  marketTarpBlueMap: THREE.CanvasTexture;
+  marketTarpRedMap: THREE.CanvasTexture;
+  indianFuelFasciaMap: THREE.CanvasTexture;
   indianWallSets: Array<{ map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture; colorHex: string }>;
   createPriceBoardTexture: (pricePerL: number, name: string) => THREE.CanvasTexture;
   createSignboardTexture: (
@@ -136,8 +142,26 @@ function createRoadTextures(anisotropy: number) {
     rctx.fillRect(lx - 26, 0, 52, h);
   }
 
-  // Outer shoulder solid white lines
-  ctx.fillStyle = '#dde2e8';
+  // Subtle asphalt patching & faint longitudinal tar seams for lived-in realism
+  for (let p = 0; p < 5; p++) {
+    const px = 40 + rand() * (w - 80);
+    const py = rand() * h;
+    const pw = 24 + rand() * 58;
+    const ph = 32 + rand() * 72;
+    ctx.fillStyle = `rgba(22,25,30,${0.18 + rand() * 0.14})`;
+    ctx.fillRect(px, py, pw, ph);
+    rctx.fillStyle = `rgba(115,115,115,${0.25 + rand() * 0.2})`;
+    rctx.fillRect(px, py, pw, ph);
+  }
+  ctx.strokeStyle = 'rgba(14,16,20,0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 0);
+  ctx.lineTo(w * 0.5, h);
+  ctx.stroke();
+
+  // Outer shoulder solid white lines with slight road wear
+  ctx.fillStyle = 'rgba(221,226,232,0.92)';
   ctx.fillRect(14, 0, 8, h);
   ctx.fillRect(w - 22, 0, 8, h);
 
@@ -147,7 +171,7 @@ function createRoadTextures(anisotropy: number) {
   ctx.fillRect(w / 2 + 4, 0, 7, h);
 
   // Dashed lane dividers
-  ctx.fillStyle = '#dce2ea';
+  ctx.fillStyle = 'rgba(220,226,234,0.9)';
   for (let y = 16; y < h; y += 96) {
     ctx.fillRect(w * 0.25 - 3, y, 6, 48);
     ctx.fillRect(w * 0.75 - 3, y, 6, 48);
@@ -569,10 +593,19 @@ function createBuildingFacade(
   actx.fillRect(0, 0, w, h);
   ectx.fillStyle = '#000000';
   ectx.fillRect(0, 0, w, h);
-  rctx.fillStyle = '#cfcfcf';
+  rctx.fillStyle = '#d4d4d4';
   rctx.fillRect(0, 0, w, h);
-  bctx.fillStyle = '#d8d8d8'; // outer walls raised
+  bctx.fillStyle = '#e0e0e0'; // outer walls raised
   bctx.fillRect(0, 0, w, h);
+
+  // Subtle architectural concrete/plaster surface grain for realistic close-up reads
+  for (let i = 0; i < 3200; i++) {
+    const gx = rand() * w;
+    const gy = rand() * h;
+    const ga = 0.03 + rand() * 0.06;
+    actx.fillStyle = rand() > 0.5 ? `rgba(255,250,240,${ga})` : `rgba(18,22,28,${ga})`;
+    actx.fillRect(gx, gy, 3, 2);
+  }
 
   const cellW = w / cols;
   const cellH = h / rows;
@@ -580,56 +613,101 @@ function createBuildingFacade(
   const padY = cellH * 0.18;
 
   for (let r = 0; r < rows; r++) {
+    const rowY = r * cellH;
+    // Projecting floor slab / spandrel band with subtle under-ledge AO shadow
     actx.fillStyle = mullionColor;
-    actx.fillRect(0, r * cellH, w, Math.max(2, padY * 0.72));
+    actx.fillRect(0, rowY, w, Math.max(3, padY * 0.78));
+    const aoGrad = actx.createLinearGradient(0, rowY + padY * 0.72, 0, rowY + padY * 1.45);
+    aoGrad.addColorStop(0, 'rgba(6,10,16,0.42)');
+    aoGrad.addColorStop(1, 'rgba(6,10,16,0)');
+    actx.fillStyle = aoGrad;
+    actx.fillRect(0, rowY + padY * 0.72, w, padY * 0.75);
+    bctx.fillStyle = '#f8f8f8';
+    bctx.fillRect(0, rowY, w, Math.max(3, padY * 0.72));
 
     for (let c = 0; c < cols; c++) {
       const x = c * cellW + padX;
-      const y = r * cellH + padY;
+      const y = rowY + padY;
       const ww = cellW - padX * 2;
       const wh = cellH - padY * 1.4;
 
-      const shade = 0.85 + rand() * 0.3;
+      // Dark outer recessed window frame
+      actx.fillStyle = 'rgba(10,14,20,0.68)';
+      actx.fillRect(x - 2, y - 2, ww + 4, wh + 4);
+
+      const shade = 0.8 + rand() * 0.36;
       const base = new THREE.Color(glassBase).multiplyScalar(shade);
       actx.fillStyle = `#${base.getHexString()}`;
       actx.fillRect(x, y, ww, wh);
 
-      // Subtle interior curtain/blind variation for architectural realism
-      if (rand() < 0.35) {
-        actx.fillStyle = 'rgba(20, 28, 38, 0.34)';
-        actx.fillRect(x, y, ww, wh * (0.25 + rand() * 0.45));
+      // Interior blinds, ceiling slab reflection & sky horizon bounce
+      if (rand() < 0.42) {
+        actx.fillStyle = 'rgba(16, 22, 32, 0.38)';
+        actx.fillRect(x, y, ww, wh * (0.22 + rand() * 0.48));
+      }
+      if (rand() < 0.16) {
+        // Occasional warm interior room tint visible even at dusk
+        actx.fillStyle = 'rgba(218, 178, 118, 0.16)';
+        actx.fillRect(x + 2, y + wh * 0.35, ww - 4, wh * 0.6);
       }
 
       const grad = actx.createLinearGradient(x, y, x, y + wh);
-      grad.addColorStop(0, 'rgba(210,232,255,0.26)');
-      grad.addColorStop(0.5, 'rgba(120,165,205,0.06)');
-      grad.addColorStop(1, 'rgba(8,16,28,0.24)');
+      grad.addColorStop(0, 'rgba(220,238,255,0.34)');
+      grad.addColorStop(0.45, 'rgba(128,175,215,0.08)');
+      grad.addColorStop(1, 'rgba(6,12,22,0.32)');
       actx.fillStyle = grad;
       actx.fillRect(x, y, ww, wh);
 
-      // Recessed window in bump map
-      bctx.fillStyle = '#484848';
+      // Subtle center vertical pane divider
+      actx.fillStyle = 'rgba(14,20,28,0.52)';
+      actx.fillRect(x + ww * 0.49, y, 2, wh);
+
+      // Raised light window sill ledge
+      actx.fillStyle = 'rgba(210,218,226,0.22)';
+      actx.fillRect(x - 1, y + wh, ww + 2, 2);
+      bctx.fillStyle = '#f2f2f2';
+      bctx.fillRect(x - 1, y + wh, ww + 2, 2);
+
+      // Recessed window pane in bump map
+      bctx.fillStyle = '#383838';
       bctx.fillRect(x, y, ww, wh);
 
-      // Glossy glass specular reflection
-      const gr = 24 + Math.floor(rand() * 24);
+      // Glossy glass specular reflection in roughness map
+      const gr = 18 + Math.floor(rand() * 24);
       rctx.fillStyle = `rgb(${gr},${gr},${gr})`;
       rctx.fillRect(x, y, ww, wh);
 
       if (rand() < litChance) {
         const colHex = warmPalette[Math.floor(rand() * warmPalette.length)];
-        const intensity = 0.45 + rand() * 0.55;
+        const intensity = 0.48 + rand() * 0.52;
         const ec = new THREE.Color(colHex).multiplyScalar(intensity);
         ectx.fillStyle = `#${ec.getHexString()}`;
-        ectx.fillRect(x + 1, y + 1, ww - 2, wh - 2);
+        ectx.fillRect(x + 1, y + 1, ww * 0.48 - 1, wh - 2);
+        if (rand() > 0.25) {
+          ectx.fillRect(x + ww * 0.51, y + 1, ww * 0.48 - 1, wh - 2);
+        }
       }
     }
   }
 
   actx.fillStyle = mullionColor;
   for (let c = 0; c < cols; c++) {
-    actx.fillRect(c * cellW, 0, Math.max(2, padX * 0.45), h);
+    actx.fillRect(c * cellW, 0, Math.max(2, padX * 0.5), h);
+    bctx.fillStyle = '#f5f5f5';
+    bctx.fillRect(c * cellW, 0, Math.max(2, padX * 0.5), h);
   }
+
+  // Subtle vertical rain-streak weathering at top & base AO grounding shadow
+  const topAO = actx.createLinearGradient(0, 0, 0, 28);
+  topAO.addColorStop(0, 'rgba(6,8,12,0.34)');
+  topAO.addColorStop(1, 'rgba(6,8,12,0)');
+  actx.fillStyle = topAO;
+  actx.fillRect(0, 0, w, 28);
+  const botAO = actx.createLinearGradient(0, h - 34, 0, h);
+  botAO.addColorStop(0, 'rgba(6,8,12,0)');
+  botAO.addColorStop(1, 'rgba(6,8,12,0.36)');
+  actx.fillStyle = botAO;
+  actx.fillRect(0, h - 34, w, 34);
 
   return {
     map: configureTex(albedo, anisotropy, true, 1, 1),
@@ -872,6 +950,179 @@ function buildTamilSignboardTexture(
   return configureTex(c, anisotropy, true, 1, 1, THREE.ClampToEdgeWrapping);
 }
 
+function createTempleMandalaCeilingTexture(anisotropy: number) {
+  const w = 512;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Vivid South Indian temple cobalt/sky blue background matching Rameswaram & Srirangam corridors
+  ctx.fillStyle = '#0d6fb8';
+  ctx.fillRect(0, 0, w, h);
+
+  // Ornamental gold & crimson border strips running down both corridor edges
+  ctx.fillStyle = '#991b1b';
+  ctx.fillRect(0, 0, 26, h);
+  ctx.fillRect(w - 26, 0, 26, h);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(26, 0, 10, h);
+  ctx.fillRect(w - 36, 0, 10, h);
+  for (let y = 8; y < h; y += 24) {
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(13, y, 5, 0, Math.PI * 2);
+    ctx.arc(w - 13, y, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Two large concentric lotus mandala medallions per tile
+  for (const cy of [128, 384]) {
+    const cx = w / 2;
+    const rings: Array<[number, string]> = [
+      [112, '#7c2d12'],
+      [104, '#facc15'],
+      [94, '#dc2626'],
+      [82, '#fef9c3'],
+      [72, '#16a34a'],
+      [58, '#f97316'],
+      [44, '#f8fafc'],
+      [30, '#0284c7'],
+      [16, '#eab308'],
+    ];
+    rings.forEach(([r, col]) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Petal rays radiating outward
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < 16; i++) {
+      ctx.rotate((Math.PI * 2) / 16);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.65)' : 'rgba(124,45,18,0.5)';
+      ctx.beginPath();
+      ctx.moveTo(22, -4);
+      ctx.lineTo(100, -10);
+      ctx.lineTo(100, 10);
+      ctx.lineTo(22, 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  return configureTex(c, anisotropy, true, 1, 3);
+}
+
+function createCarvedGraniteTextures(anisotropy: number) {
+  const w = 256;
+  const h = 256;
+  const rand = mulberry32(4409);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bctx = bc.getContext('2d')!;
+
+  ctx.fillStyle = '#8b8378';
+  ctx.fillRect(0, 0, w, h);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, w, h);
+
+  // Subtle carved ashlar stone courses & weathered moss/soot speckles
+  for (let i = 0; i < 6500; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const v = 95 + Math.floor(rand() * 58);
+    ctx.fillStyle = `rgb(${v + 8},${v + 2},${v - 8})`;
+    ctx.fillRect(x, y, 2, 2);
+    const bv = 80 + Math.floor(rand() * 90);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.fillRect(x, y, 2, 2);
+  }
+  for (let y = 0; y < h; y += 32) {
+    ctx.fillStyle = 'rgba(32,26,20,0.42)';
+    ctx.fillRect(0, y, w, 3);
+    bctx.fillStyle = '#303030';
+    bctx.fillRect(0, y, w, 3);
+    // Decorative recessed temple molding border band every 64px
+    if (y % 64 === 0) {
+      ctx.fillStyle = 'rgba(220,206,182,0.28)';
+      ctx.fillRect(0, y + 6, w, 6);
+      for (let x = 8; x < w; x += 24) {
+        ctx.fillStyle = 'rgba(56,46,38,0.45)';
+        ctx.fillRect(x, y + 15, 14, 10);
+        bctx.fillStyle = '#4a4a4a';
+        bctx.fillRect(x, y + 15, 14, 10);
+      }
+    }
+  }
+  return {
+    carvedGraniteMap: configureTex(c, anisotropy, true, 1, 2),
+    carvedGraniteBump: configureTex(bc, anisotropy, false, 1, 2),
+  };
+}
+
+function createMarketTarpTexture(anisotropy: number, colA: string, colB: string, colC: string) {
+  const w = 256;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const stripes = [colA, colB, colC, colB];
+  const sw = w / 8;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = stripes[i % stripes.length];
+    ctx.fillRect(i * sw, 0, sw, h);
+  }
+  // Subtle woven fabric creases
+  for (let y = 0; y < h; y += 16) {
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(0, y, w, 3);
+  }
+  return configureTex(c, anisotropy, true, 1, 1);
+}
+
+function createIndianFuelFasciaTexture(anisotropy: number) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  // Iconic Indian highway petrol bunk orange & deep royal blue fascia (matching uploaded photo)
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = '#035397';
+  ctx.fillRect(0, 0, 512, 22);
+  ctx.fillRect(0, 104, 512, 24);
+  // White logo medallion box on left
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(18, 28, 92, 70);
+  ctx.fillStyle = '#ea580c';
+  ctx.beginPath();
+  ctx.arc(64, 63, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#035397';
+  ctx.fillRect(42, 56, 44, 14);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 46px Oxanium, system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('SKYLINE OIL', 128, 72);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '600 18px "Noto Sans Tamil", system-ui, sans-serif';
+  ctx.fillText('பெட்ரோல் · டீசல் · AERO-FUEL', 130, 96);
+
+  return configureTex(c, anisotropy, true, 1, 1, THREE.ClampToEdgeWrapping);
+}
+
 export function createTextureLibrary(anisotropy: number): TextureLibrary {
   const { roadMap, roadRoughness, roadBump } = createRoadTextures(anisotropy);
   const highwayMap = createHighwayTexture(anisotropy);
@@ -891,6 +1142,11 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
   const tileRoofMap = createTileRoofTexture(anisotropy);
   const pavementTileMap = createPavementTileTexture(anisotropy);
   const shutterMap = createShutterTexture(anisotropy);
+  const templeMandalaCeilingMap = createTempleMandalaCeilingTexture(anisotropy);
+  const { carvedGraniteMap, carvedGraniteBump } = createCarvedGraniteTextures(anisotropy);
+  const marketTarpBlueMap = createMarketTarpTexture(anisotropy, '#0284c7', '#f8fafc', '#1d4ed8');
+  const marketTarpRedMap = createMarketTarpTexture(anisotropy, '#dc2626', '#fef08a', '#ea580c');
+  const indianFuelFasciaMap = createIndianFuelFasciaTexture(anisotropy);
 
   // Authentic Tamil Nadu house & shop colours: yellow, pink, turquoise, cream, orange, green, blue
   const indianWallSets = [
@@ -933,20 +1189,26 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
   };
 
   const buildingSets: BuildingTextureSet[] = [
-    createBuildingFacade(anisotropy, 1001, '#26303d', '#1c242e', '#3c556e', 14, 8, 0.42, [
+    createBuildingFacade(anisotropy, 1001, '#263240', '#18212b', '#3a5975', 14, 8, 0.42, [
       '#ffdca8', '#e2f1ff', '#ffcb85', '#bcdfff',
     ]),
-    createBuildingFacade(anisotropy, 1002, '#4f5d6b', '#38434f', '#5a7891', 16, 10, 0.36, [
+    createBuildingFacade(anisotropy, 1002, '#536271', '#36424f', '#527894', 16, 10, 0.36, [
       '#d8ecff', '#ffe1b5', '#f8fbff', '#a8d4ff',
     ]),
-    createBuildingFacade(anisotropy, 1003, '#8f887d', '#6e685f', '#34495e', 12, 7, 0.38, [
+    createBuildingFacade(anisotropy, 1003, '#a4937e', '#766756', '#334a5e', 12, 7, 0.38, [
       '#ffd599', '#fff1d6', '#f7c57c',
     ]),
-    createBuildingFacade(anisotropy, 1004, '#1b2029', '#11151c', '#293e52', 18, 9, 0.48, [
+    createBuildingFacade(anisotropy, 1004, '#1a222d', '#10161e', '#26435e', 18, 9, 0.48, [
       '#99e0ff', '#ffdca6', '#d2ecff', '#7fd2f5',
     ]),
-    createBuildingFacade(anisotropy, 1005, '#7c6f64', '#5b5149', '#2b3a47', 10, 6, 0.44, [
+    createBuildingFacade(anisotropy, 1005, '#9d6c56', '#6e4939', '#2b3d4c', 10, 6, 0.44, [
       '#ffc97a', '#ffe4b8', '#ffbc6b', '#e6f0ff',
+    ]),
+    createBuildingFacade(anisotropy, 1006, '#d9cdb8', '#9b8d77', '#2f4b5e', 10, 6, 0.4, [
+      '#ffd99e', '#fff0d4', '#ffcf86',
+    ]),
+    createBuildingFacade(anisotropy, 1007, '#356668', '#224447', '#3f6b78', 12, 8, 0.36, [
+      '#ffe1b0', '#d8f1ff', '#fff4df',
     ]),
   ];
 
@@ -971,6 +1233,12 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
     tileRoofMap,
     pavementTileMap,
     shutterMap,
+    templeMandalaCeilingMap,
+    carvedGraniteMap,
+    carvedGraniteBump,
+    marketTarpBlueMap,
+    marketTarpRedMap,
+    indianFuelFasciaMap,
     ...indianWallSets.flatMap((w) => [w.map, w.bumpMap]),
     ...buildingSets.flatMap((s) => [s.map, s.emissiveMap, s.roughnessMap, s.bumpMap]),
   ];
@@ -996,6 +1264,12 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
     tileRoofMap,
     pavementTileMap,
     shutterMap,
+    templeMandalaCeilingMap,
+    carvedGraniteMap,
+    carvedGraniteBump,
+    marketTarpBlueMap,
+    marketTarpRedMap,
+    indianFuelFasciaMap,
     indianWallSets,
     createPriceBoardTexture,
     createSignboardTexture,

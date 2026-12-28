@@ -3,6 +3,7 @@ import { WeatherMode } from './types';
 
 export interface EnvironmentSystem {
   sunLight: THREE.DirectionalLight;
+  rimLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   skyMesh: THREE.Mesh;
   stars: THREE.Points;
@@ -15,7 +16,9 @@ export interface EnvironmentSystem {
     focusPos: THREE.Vector3;
     onThunder?: () => void;
   }) => { nightFactor: number; wetFactor: number };
-  setShadowRange: (range: number, enabled: boolean) => void;
+  setShadowRange: (range: number, enabled: boolean, mapSize?: number) => void;
+  setFogScale: (scale: number) => void;
+  setEffectsEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -158,6 +161,13 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
   scene.add(sunLight);
   scene.add(sunLight.target);
 
+  // Opposing non-shadow-casting cool/warm rim fill light to carve shadow-side buildings
+  const rimLight = new THREE.DirectionalLight(0x8cb8e8, 0.55);
+  rimLight.position.set(-90, 68, -80);
+  rimLight.castShadow = false;
+  scene.add(rimLight);
+  scene.add(rimLight.target);
+
   scene.fog = new THREE.FogExp2(0x9fb8d4, 0.0014);
 
   const dropCount = 960;
@@ -185,14 +195,35 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
   let lightningFlash = 0;
   let smoothWet = 0;
   let smoothCloud = 0.2;
+  let fogScale = 1.0;
+  let effectsEnabled = true;
 
-  const setShadowRange = (range: number, enabled: boolean) => {
+  const setShadowRange = (range: number, enabled: boolean, mapSize?: number) => {
     sunLight.castShadow = enabled && !isSoftwareGl;
     sunLight.shadow.camera.left = -range;
     sunLight.shadow.camera.right = range;
     sunLight.shadow.camera.top = range;
     sunLight.shadow.camera.bottom = -range;
     sunLight.shadow.camera.updateProjectionMatrix();
+    if (mapSize && !isSoftwareGl && sunLight.shadow.mapSize.width !== mapSize) {
+      sunLight.shadow.mapSize.set(mapSize, mapSize);
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+    }
+    sunLight.shadow.needsUpdate = true;
+  };
+
+  const setFogScale = (scale: number) => {
+    fogScale = Math.max(0.55, Math.min(1.5, scale));
+  };
+
+  const setEffectsEnabled = (enabled: boolean) => {
+    effectsEnabled = enabled;
+    stars.visible = enabled;
+    rimLight.visible = enabled;
+    if (!enabled) rainLines.visible = false;
   };
 
   const update: EnvironmentSystem['update'] = ({
@@ -298,22 +329,36 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
     hemiLight.groundColor.copy(_hemiGround);
     hemiLight.intensity = THREE.MathUtils.lerp(0.58, 1.12, dayFactor) + lightningFlash * 0.8;
 
+    // Rim fill light opposes the key sun to give skyscrapers crisp architectural edge separation
+    rimLight.position.set(
+      focusPos.x - dirX * 110,
+      focusPos.y + 62,
+      focusPos.z - dirZ * 110
+    );
+    rimLight.target.position.copy(focusPos);
+    rimLight.color.setHex(nightFactor > 0.5 ? 0x4b79b8 : sunsetFactor > 0.35 ? 0x9bbce6 : 0xa6cbef);
+    rimLight.intensity =
+      (nightFactor > 0.5 ? 0.42 : THREE.MathUtils.lerp(0.38, 0.72, dayFactor) + sunsetFactor * 0.22) *
+      (1 - rainAmt * 0.25);
+
     _fogColor.copy(_skyHorizon);
     const fog = scene.fog as THREE.FogExp2;
     fog.color.copy(_fogColor);
-    const baseDensity = 0.0012 + nightFactor * 0.00045;
+    const baseDensity = (0.00105 + nightFactor * 0.00042) * fogScale;
     fog.density =
       baseDensity +
-      (weather === 'cloudy' ? 0.0005 : weather === 'rain' ? 0.0012 : weather === 'storm' ? 0.0022 : 0);
+      (weather === 'cloudy' ? 0.00045 : weather === 'rain' ? 0.0011 : weather === 'storm' ? 0.0021 : 0);
 
     skyMesh.position.set(focusPos.x, 0, focusPos.z);
     stars.position.set(focusPos.x, 0, focusPos.z);
-    starMat.opacity = Math.max(
-      0,
-      nightFactor * (1 - smoothCloud * 0.88) * (0.78 + Math.sin(time * 0.8) * 0.1)
-    );
+    starMat.opacity = effectsEnabled
+      ? Math.max(
+          0,
+          nightFactor * (1 - smoothCloud * 0.88) * (0.78 + Math.sin(time * 0.8) * 0.1)
+        )
+      : 0;
 
-    if (weather === 'clear' || weather === 'cloudy') {
+    if (!effectsEnabled || weather === 'clear' || weather === 'cloudy') {
       rainLines.visible = false;
     } else {
       rainLines.visible = true;
@@ -347,12 +392,15 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
 
   return {
     sunLight,
+    rimLight,
     hemiLight,
     skyMesh,
     stars,
     rainLines,
     update,
     setShadowRange,
+    setFogScale,
+    setEffectsEnabled,
     dispose: () => {
       skyMesh.geometry.dispose();
       skyMat.dispose();
