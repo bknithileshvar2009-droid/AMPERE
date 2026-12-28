@@ -8,6 +8,8 @@ interface MiniMapProps {
   markers: MapMarker[];
   checkpointX: number | null;
   checkpointZ: number | null;
+  waypointX?: number | null;
+  waypointZ?: number | null;
   size?: number;
 }
 
@@ -18,6 +20,8 @@ export function MiniMap({
   markers,
   checkpointX,
   checkpointZ,
+  waypointX = null,
+  waypointZ = null,
   size = 132,
 }: MiniMapProps) {
   const half = size / 2;
@@ -47,6 +51,19 @@ export function MiniMap({
       };
     } else {
       cpPoint = { x: half + dx, y: half + dz, clamped: false };
+    }
+  }
+
+  let wpPoint: { x: number; y: number } | null = null;
+  if (waypointX !== null && waypointZ !== null) {
+    const dx = (waypointX - playerX) * scale;
+    const dz = (waypointZ - playerZ) * scale;
+    const dist = Math.hypot(dx, dz);
+    const maxR = half - 10;
+    if (dist > maxR) {
+      wpPoint = { x: half + (dx / dist) * maxR, y: half + (dz / dist) * maxR };
+    } else {
+      wpPoint = { x: half + dx, y: half + dz };
     }
   }
 
@@ -169,6 +186,21 @@ export function MiniMap({
             if (m.kind === 'pad') {
               return <rect key={`pad-${idx}`} x={mx - 2.8} y={my - 2.8} width={5.6} height={5.6} fill="#38bdf8" rx={1} />;
             }
+            if (m.kind === 'marriage_hall') {
+              return <rect key={`wed-${idx}`} x={mx - 3.1} y={my - 3.1} width={6.2} height={6.2} fill="#f43f5e" rx={1.5} />;
+            }
+            if (m.kind === 'bus' || m.kind === 'rail') {
+              return <rect key={`tr-${idx}`} x={mx - 3} y={my - 3} width={6} height={6} fill="#14b8a6" rx={1} />;
+            }
+            if (m.kind === 'event') {
+              return <circle key={`ev-${idx}`} cx={mx} cy={my} r={3.5} fill="#facc15" stroke="#08101c" strokeWidth={0.8} />;
+            }
+            if (m.kind === 'ambulance') {
+              return <circle key={`amb-${idx}`} cx={mx} cy={my} r={3.2} fill="#ef4444" stroke="#ffffff" strokeWidth={0.9} />;
+            }
+            if (m.kind === 'house') {
+              return <circle key={`hs-${idx}`} cx={mx} cy={my} r={2.8} fill={m.discovered ? '#4ade80' : '#fbbf24'} />;
+            }
             return (
               <circle
                 key={`lm-${idx}`}
@@ -190,6 +222,13 @@ export function MiniMap({
             />
           </g>
         </g>
+
+        {wpPoint && (
+          <g>
+            <line x1={half} y1={half} x2={wpPoint.x} y2={wpPoint.y} stroke="rgba(250, 204, 21, 0.55)" strokeWidth={1.2} strokeDasharray="3 2" />
+            <circle cx={wpPoint.x} cy={wpPoint.y} r={4.2} fill="#facc15" stroke="#08101c" strokeWidth={1.2} />
+          </g>
+        )}
 
         {cpPoint && (
           <circle

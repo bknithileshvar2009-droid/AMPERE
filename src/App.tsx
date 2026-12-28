@@ -17,7 +17,9 @@ import {
   RotateCcw,
   RotateCw,
   ShieldAlert,
+  Smartphone,
   Sun,
+  Tv,
   Volume2,
   VolumeX,
   Wrench,
@@ -26,16 +28,30 @@ import {
 import { GaragePanel } from './components/GaragePanel';
 import { MiniMap } from './components/MiniMap';
 import { PauseModal } from './components/PauseModal';
+import { SmartphoneModal } from './components/SmartphoneModal';
 import { SpeedCluster } from './components/SpeedCluster';
 import { TouchControls } from './components/TouchControls';
 import { SkylineEngine } from './game/engine';
-import { HudSnapshot, MapMarker } from './game/types';
+import { EventThemeId, HudSnapshot, MapMarker } from './game/types';
 
 export default function App() {
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<SkylineEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [markers, setMarkers] = useState<MapMarker[]>([]);
+  const [showPhone, setShowPhone] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.code === 'KeyU' || e.code === 'Tab') {
+        e.preventDefault();
+        setShowPhone((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const host = canvasHostRef.current;
@@ -83,7 +99,7 @@ export default function App() {
           Rotate to Landscape
         </h2>
         <p className="text-sm text-slate-300 max-w-xs mt-2 leading-relaxed">
-          SKYLINE Indian Open World is designed for horizontal 16:9 landscape gameplay with steering on the left and drive, lift &amp; boost on the right.
+          AMPERE Indian Open World is designed for horizontal 16:9 landscape gameplay with steering on the left and drive, lift &amp; boost on the right.
         </p>
       </div>
 
@@ -105,32 +121,31 @@ export default function App() {
           <svg
             viewBox="0 0 360 68"
             className="w-[260px] sm:w-[320px] mb-3"
-            aria-label="SKYLINE"
+            aria-label="AMPERE"
           >
-            <g fill="none" stroke="currentColor" strokeWidth="1.5" className="text-sky-400/70">
-              <path d="M18 52 L18 32 L30 22 L42 32 L42 52" />
-              <line x1="30" y1="10" x2="30" y2="22" />
-              <line x1="10" y1="52" x2="350" y2="52" strokeOpacity="0.35" />
+            <g fill="none" stroke="currentColor" strokeWidth="1.8" className="text-amber-400">
+              <polygon points="30,10 16,36 28,36 22,54 44,28 32,28" />
+              <line x1="10" y1="54" x2="350" y2="54" strokeOpacity="0.3" stroke="currentColor" />
             </g>
             <text
-              x="56"
+              x="58"
               y="44"
               fill="#f8fafc"
               fontFamily="Oxanium, sans-serif"
               fontSize="40"
               fontWeight="700"
-              letterSpacing="6"
+              letterSpacing="7"
             >
-              SKYLINE
+              AMPERE
             </text>
           </svg>
-          <p className="text-xs tracking-[0.28em] uppercase text-sky-300/80 mb-7">
-            Flying City
+          <p className="text-xs tracking-[0.28em] uppercase text-amber-300/85 mb-7">
+            Indian Open World
           </p>
 
           <div className="w-64 h-1 rounded-full bg-white/10 overflow-hidden">
             <div
-              className="h-full bg-sky-400 transition-all duration-200"
+              className="h-full bg-amber-400 transition-all duration-200"
               style={{ width: `${hud?.loadingProgress ?? 8}%` }}
             />
           </div>
@@ -156,27 +171,26 @@ export default function App() {
               <svg
                 viewBox="0 0 380 76"
                 className="w-[240px] sm:w-[340px]"
-                aria-label="SKYLINE"
+                aria-label="AMPERE"
               >
-                <g fill="none" stroke="#f59e0b" strokeWidth="2">
-                  <path d="M12 58 L12 30 L26 16 L40 30 L40 58" />
-                  <line x1="26" y1="4" x2="26" y2="16" />
-                  <line x1="4" y1="58" x2="372" y2="58" stroke="rgba(226,232,240,0.35)" strokeWidth="1.2" />
+                <g fill="none" stroke="#f59e0b" strokeWidth="2.2">
+                  <polygon points="30,8 12,40 26,40 20,60 46,28 32,28" />
+                  <line x1="4" y1="60" x2="372" y2="60" stroke="rgba(226,232,240,0.35)" strokeWidth="1.2" />
                 </g>
                 <text
-                  x="56"
-                  y="48"
+                  x="58"
+                  y="49"
                   fill="#ffffff"
                   fontFamily="Oxanium, sans-serif"
-                  fontSize="44"
+                  fontSize="45"
                   fontWeight="700"
-                  letterSpacing="7"
+                  letterSpacing="8"
                 >
-                  SKYLINE
+                  AMPERE
                 </text>
               </svg>
               <div className="text-xs sm:text-sm tracking-[0.26em] uppercase text-amber-200/90 mt-1 pl-1">
-                Indian Living City
+                Indian Living Open World
               </div>
             </div>
 
@@ -232,6 +246,8 @@ export default function App() {
                     markers={markers}
                     checkpointX={hud.nextCheckpointX}
                     checkpointZ={hud.nextCheckpointZ}
+                    waypointX={hud.activeWaypoint?.x ?? null}
+                    waypointZ={hud.activeWaypoint?.z ?? null}
                     size={hud.showTouchControls ? 104 : 130}
                   />
                   <div
@@ -262,11 +278,50 @@ export default function App() {
               <div className="flex flex-col items-center gap-1.5 text-center max-w-sm">
                 {hud.police.wanted && (
                   <div
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-blue-400/60 text-xs font-semibold text-blue-100 whitespace-nowrap"
+                    className="flex flex-col items-center gap-0.5 px-3.5 py-1.5 rounded-xl border border-blue-400/60 text-xs font-semibold text-blue-100"
                     style={{ backgroundColor: 'rgba(15, 28, 72, 0.92)' }}
                   >
-                    <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
-                    <span>{hud.police.reason} · Fine {hud.police.fineAmount} CR</span>
+                    <div className="flex items-center gap-1.5 whitespace-nowrap">
+                      <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
+                      <span className="text-amber-300">
+                        {'★'.repeat(Math.max(1, hud.police.wantedLevel))}
+                      </span>
+                      <span>{hud.police.reason} · Fine {hud.police.fineAmount} CR</span>
+                    </div>
+                    {hud.police.radioMessage && (
+                      <div className="text-[10px] font-normal text-blue-200/90 max-w-xs truncate">
+                        {hud.police.radioMessage}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hud.activeWaypoint && (
+                  <div
+                    className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-xl border border-amber-400/50 text-[11px] font-medium text-amber-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(38, 24, 6, 0.88)' }}
+                  >
+                    <span>
+                      GPS · {hud.activeWaypoint.label}
+                      {hud.waypointDistM !== null ? ` (${hud.waypointDistM}m)` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.clearGpsWaypoint()}
+                      className="text-slate-300 hover:text-white cursor-pointer"
+                      aria-label="Clear GPS route"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+
+                {hud.activeMeetup && hud.activeMeetup.phase !== 'done' && (
+                  <div
+                    className="px-3 py-1 rounded-xl border border-emerald-400/50 text-[11px] font-medium text-emerald-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(8, 38, 28, 0.88)' }}
+                  >
+                    Outing · {hud.activeMeetup.message}
                   </div>
                 )}
 
@@ -339,6 +394,21 @@ export default function App() {
 
               {/* Top-right: Utility icon actions */}
               <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  title="AMPERE Smartphone (U / Tab)"
+                  onClick={() => setShowPhone((v) => !v)}
+                  className="relative flex items-center justify-center w-9 h-9 rounded-xl border border-amber-400/55 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(18, 16, 10, 0.85)' }}
+                  aria-label="Open Smartphone"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  {hud.unreadMessages > 0 && (
+                    <span className="absolute -top-1 -right-1 px-1 rounded-full bg-rose-500 text-[9px] font-bold text-white tabular-nums">
+                      {hud.unreadMessages}
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   title="Switch Camera (C)"
@@ -466,28 +536,62 @@ export default function App() {
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">
                         {hud.activeNpc.relationLabel}
                       </span>
+                      {hud.activeNpc.contactSaved && (
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-sky-500/20 text-sky-200">
+                          Saved
+                        </span>
+                      )}
                       {hud.activeNpc.memoryNote && (
                         <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200">
                           {hud.activeNpc.memoryNote}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5 capitalize">
-                      {hud.activeNpc.profile.roleLabel} · {hud.activeNpc.profile.district}
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {hud.activeNpc.profile.roleLabel} · {hud.activeNpc.scheduleLabel}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.closeNpcDialog()}
-                    className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
-                    aria-label="Close dialogue"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.replayNpcSpeech()}
+                      className="p-1 rounded-lg hover:bg-white/10 text-amber-300 cursor-pointer"
+                      title="Replay Voice"
+                      aria-label="Replay Voice"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.setVoiceEnabled(!hud.voiceEnabled)}
+                      className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                      title={hud.voiceEnabled ? 'Mute Voice' : 'Enable Voice'}
+                      aria-label="Toggle Voice"
+                    >
+                      {hud.voiceEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5 opacity-70" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-rose-300" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.closeNpcDialog()}
+                      className="p-1 rounded-lg hover:bg-white/10 text-slate-300 cursor-pointer"
+                      aria-label="Close dialogue"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 {hud.activeNpc.tamilLine && (
-                  <p className="text-xs font-medium text-amber-200/95 mb-1">
+                  <p className="text-xs font-medium text-amber-200/95 mb-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-400/20">
                     {hud.activeNpc.tamilLine}
+                  </p>
+                )}
+                {hud.activeNpc.speechStatus && (
+                  <p className="text-[10px] text-sky-200/80 mb-1.5">
+                    {hud.activeNpc.speechStatus}
                   </p>
                 )}
                 <p className="text-xs text-slate-200 leading-relaxed mb-2">
@@ -601,7 +705,9 @@ export default function App() {
                     >
                       <Footprints className="w-4 h-4 text-emerald-300" />
                       <span>
-                        Explore {hud.nearExploreSite.name.split(' ')[0]} (V)
+                        {hud.nearExploreSite.kind === 'marriage_hall'
+                          ? 'Enter Wedding Hall (V)'
+                          : `Explore ${hud.nearExploreSite.name.split(' ')[0]} (V)`}
                       </span>
                     </button>
                   )}
@@ -640,6 +746,57 @@ export default function App() {
                   )}
                 </div>
               )}
+
+            {/* Compact Nearby Video Screen & Fictional Event Controls */}
+            {!hud.openBusiness && !hud.activeNpc && (hud.nearVideoScreen || hud.nearEventGround) && (
+              <div className="pointer-events-auto mx-auto mb-2 flex flex-wrap items-center justify-center gap-2">
+                {hud.nearVideoScreen && (
+                  <div
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-sky-400/45 text-[11px] text-slate-100"
+                    style={{ backgroundColor: 'rgba(8, 16, 28, 0.9)' }}
+                  >
+                    <Tv className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                    <span className="max-w-[160px] truncate">{hud.nearVideoScreen.channelTitle}</span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleNearestVideoPlayback()}
+                      className="px-2 py-0.5 rounded bg-sky-500/25 border border-sky-400/40 text-[10px] font-semibold cursor-pointer"
+                    >
+                      {hud.nearVideoScreen.playing ? 'Pause' : 'Play'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.cycleNearestVideoChannel()}
+                      className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-semibold cursor-pointer"
+                    >
+                      Next Ch
+                    </button>
+                  </div>
+                )}
+                {hud.nearEventGround && (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/50 text-[10px] text-amber-100"
+                    style={{ backgroundColor: 'rgba(28, 18, 8, 0.92)' }}
+                  >
+                    <span className="font-semibold text-amber-300 mr-1">FICTIONAL EVENT:</span>
+                    {(['tvk', 'dmk', 'bjp', 'aiadmk'] as EventThemeId[]).map((th) => (
+                      <button
+                        key={th}
+                        type="button"
+                        onClick={() => engineRef.current?.setEventTheme(th)}
+                        className={`px-2 py-0.5 rounded font-bold uppercase cursor-pointer ${
+                          hud.eventTheme === th
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-white/10 text-slate-200'
+                        }`}
+                      >
+                        {th}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Bottom strip (desktop mode actions + speedometer when touch controls are off) */}
             {!hud.showTouchControls && (
@@ -780,6 +937,36 @@ export default function App() {
           onSetCameraDistance={(d) => engineRef.current?.setCameraDistance(d)}
           onRepairReset={() => engineRef.current?.repairAndResetVehicle()}
           onResetProgress={() => engineRef.current?.resetProgress()}
+        />
+      )}
+      {/* 6. AMPERE Smartphone OS */}
+      {phase === 'playing' && hud && (showPhone || hud.activeCall?.status === 'ringing') && (
+        <SmartphoneModal
+          hud={hud}
+          onClose={() => setShowPhone(false)}
+          onSetLanguage={(l) => engineRef.current?.setLanguage(l)}
+          onSetVoiceEnabled={(v) => engineRef.current?.setVoiceEnabled(v)}
+          onSetNotificationsEnabled={(n) => engineRef.current?.setNotificationsEnabled(n)}
+          onSetSoundVolume={(vol) => engineRef.current?.setSoundVolume(vol)}
+          onSetPhoneTheme={(th) => engineRef.current?.setPhoneTheme(th)}
+          onAddShoppingItem={(label, cat) => engineRef.current?.addShoppingItem(label, cat)}
+          onToggleShoppingItem={(id) => engineRef.current?.toggleShoppingItem(id)}
+          onRemoveShoppingItem={(id) => engineRef.current?.removeShoppingItem(id)}
+          onSendMessage={(cid, text) => engineRef.current?.sendPhoneMessage(cid, text)}
+          onMarkMessagesRead={(cid) => engineRef.current?.markMessagesRead(cid)}
+          onStartCall={(cid) => engineRef.current?.startPhoneCall(cid)}
+          onAnswerCall={() => engineRef.current?.answerPhoneCall()}
+          onRejectCall={() => engineRef.current?.rejectPhoneCall()}
+          onEndCall={() => engineRef.current?.endPhoneCall()}
+          onSetWaypoint={(wp) => engineRef.current?.setGpsWaypoint(wp)}
+          onClearWaypoint={() => engineRef.current?.clearGpsWaypoint()}
+          onBuyOrNavigateHouse={(id) => engineRef.current?.buyOrNavigateHouse(id)}
+          onBookHotelRoom={(hid, rid) => engineRef.current?.bookHotelRoom(hid, rid)}
+          onOrderRoomService={(hid, did) => engineRef.current?.orderRoomService(hid, did)}
+          onCheckoutHotel={() => engineRef.current?.checkoutHotel()}
+          onOrderRestaurantFood={(rid, did) => engineRef.current?.orderRestaurantFood(rid, did)}
+          onInviteFriend={(cid) => engineRef.current?.inviteFriendFromPhone(cid)}
+          onPayFines={() => engineRef.current?.payFinesNow()}
         />
       )}
     </div>

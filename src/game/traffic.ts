@@ -11,6 +11,7 @@ interface RoadCar {
   speed: number;
   maxSpeed: number;
   isPolice?: boolean;
+  isAmbulance?: boolean;
   hitRadius: number;
 }
 
@@ -29,6 +30,7 @@ export interface TrafficSystem {
   cars: RoadCar[];
   update: (dt: number, playerPos: THREE.Vector3) => void;
   setActiveCount: (count: number) => void;
+  setPursuitMode: (active: boolean) => void;
   getNearestPoliceDist: (playerPos: THREE.Vector3) => number;
   getPolicePositions: () => Array<{ x: number; z: number }>;
   checkPlayerCollision: (playerPos: THREE.Vector3, radius: number) => {
@@ -266,12 +268,30 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     return g;
   };
 
-  let strobeClock = 0;
+  const createAmbulance = () => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.25, 5.0), deliveryWhiteMat);
+    body.position.y = 1.42;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.36, 5.05), policeRedMat);
+    stripe.position.y = 1.25;
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.72, 0.22), policeRedMat);
+    crossV.position.set(0, 1.78, 0.6);
+    const barL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.24, 0.35), policeRedMat);
+    barL.position.set(-0.35, 2.66, -1.2);
+    const barR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.24, 0.35), policeBlueMat);
+    barR.position.set(0.35, 2.66, -1.2);
+    g.add(body, stripe, crossV, barL, barR);
+    return g;
+  };
 
-  // Build reusable pool of Indian road traffic (autos, buses, trucks, delivery vans, motorcycles, scooters, police patrols, cars)
+  let strobeClock = 0;
+  let pursuitActive = false;
+
+  // Build reusable pool of Indian road traffic (autos, buses, trucks, delivery vans, motorcycles, scooters, police patrols, ambulances, cars)
   for (let i = 0; i < maxPool; i++) {
     const mod = i % 12;
     const isPolice = mod === 0;
+    const isAmbulance = i === 10 || i === 22 || i === 34;
     const isBike = mod === 1 || mod === 6;
     const isScooter = mod === 4 || mod === 9;
     const isAuto = mod === 2 || mod === 7;
@@ -283,6 +303,9 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     let hitRadius = 2.15;
     if (isPolice) {
       mesh = createPoliceSUV();
+    } else if (isAmbulance) {
+      mesh = createAmbulance();
+      hitRadius = 2.4;
     } else if (isBike) {
       mesh = createMotorcycle();
       hitRadius = 1.05;
@@ -315,9 +338,9 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     const bikeLaneShift = isBike || isScooter ? (dir === 1 ? -1.9 : 1.9) : 0;
     const laneCoord = roadBase + (dir === 1 ? -LANE_OFFSET : LANE_OFFSET) + bikeLaneShift;
     const pos = i < 6 ? -80 + i * 28 : -340 + ((i * 57) % 680);
-    const maxSpeed = isBus || isTruck ? 10.2 : isAuto ? 11.2 : isScooter ? 12.2 : isBike ? 15.2 : 12.5 + (i % 5) * 2.0;
+    const maxSpeed = isBus || isTruck ? 10.2 : isAuto ? 11.2 : isScooter ? 12.2 : isBike ? 15.2 : isAmbulance ? 16.5 : 12.5 + (i % 5) * 2.0;
 
-    const car: RoadCar = { mesh, axis, dir, laneCoord, pos, speed: maxSpeed, maxSpeed, isPolice, hitRadius };
+    const car: RoadCar = { mesh, axis, dir, laneCoord, pos, speed: maxSpeed, maxSpeed, isPolice, isAmbulance, hitRadius };
     if (axis === 'z') {
       mesh.position.set(laneCoord, 0.06, pos);
       mesh.rotation.y = dir === 1 ? Math.PI : 0; // -Z is forward
@@ -378,20 +401,34 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
 
     for (let i = 0; i < activeCount; i++) {
       const c = cars[i];
-      let targetSpeed = c.maxSpeed;
+      let targetSpeed = c.isPolice && pursuitActive ? c.maxSpeed * 1.65 : c.maxSpeed;
 
-      // Obey intersection traffic lights before entering box
-      for (const rc of ROAD_COORDS) {
-        const distToCenter = (rc - c.pos) * c.dir;
-        if (distToCenter > 13 && distToCenter < 22) {
-          const ix = c.axis === 'z' ? c.laneCoord : rc;
-          const iz = c.axis === 'x' ? c.laneCoord : rc;
-          const phase = city.getTrafficLightPhase(ix, iz);
-          const canGo = c.axis === 'z' ? phase.nsGreen : phase.ewGreen;
-          if (!canGo) {
-            targetSpeed = 0;
+      // Police ignore red lights when actively pursuing a wanted driver
+      if (!(c.isPolice && pursuitActive)) {
+        for (const rc of ROAD_COORDS) {
+          const distToCenter = (rc - c.pos) * c.dir;
+          if (distToCenter > 13 && distToCenter < 22) {
+            const ix = c.axis === 'z' ? c.laneCoord : rc;
+            const iz = c.axis === 'x' ? c.laneCoord : rc;
+            const phase = city.getTrafficLightPhase(ix, iz);
+            const canGo = c.axis === 'z' ? phase.nsGreen : phase.ewGreen;
+            if (!canGo) {
+              targetSpeed = 0;
+            }
+            break;
           }
-          break;
+        }
+      } else {
+        // Flip patrol direction toward player along its road corridor during pursuit
+        const pAlong = c.axis === 'z' ? playerPos.z : playerPos.x;
+        const delta = pAlong - c.pos;
+        if (Math.abs(delta) > 18) {
+          const desiredDir: 1 | -1 = delta > 0 ? 1 : -1;
+          if (desiredDir !== c.dir) {
+            c.dir = desiredDir;
+            c.mesh.rotation.y =
+              c.axis === 'z' ? (c.dir === 1 ? Math.PI : 0) : c.dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+          }
         }
       }
 
@@ -408,7 +445,7 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       }
 
       // Yield for player if player is right ahead on same lane at street level
-      if (playerPos.y < 3.5) {
+      if (playerPos.y < 3.5 && !(c.isPolice && pursuitActive)) {
         const px = c.axis === 'z' ? playerPos.x : playerPos.z;
         const py = c.axis === 'z' ? playerPos.z : playerPos.x;
         if (Math.abs(px - c.laneCoord) < 2.8) {
@@ -492,6 +529,9 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     cars,
     update,
     setActiveCount,
+    setPursuitMode: (active: boolean) => {
+      pursuitActive = active;
+    },
     getNearestPoliceDist,
     getPolicePositions,
     checkPlayerCollision,

@@ -393,6 +393,33 @@ export function createPlayerVehicle(
     bodyGroup.add(fInd);
   }
 
+  // Soft additive headlight ground pool + nose halo sprite (zero extra lights!)
+  const headHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xd8ecff,
+    map: textures.glowDiscMap,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const headPool = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 14), headHaloMat);
+  headPool.rotation.x = -Math.PI / 2;
+  headPool.position.set(0, 0.08, -9.2);
+  root.add(headPool);
+
+  const tailHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xef233c,
+    map: textures.glowDiscMap,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const tailPool = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.6), tailHaloMat);
+  tailPool.rotation.x = -Math.PI / 2;
+  tailPool.position.set(0, 0.08, 3.6);
+  root.add(tailPool);
+
   let headlightBeamLeft: THREE.SpotLight | null = null;
   let headlightBeamRight: THREE.SpotLight | null = null;
   if (!isSoftwareGl) {
@@ -846,6 +873,8 @@ export function createPlayerVehicle(
     }
 
     brakeLightMaterial.emissiveIntensity = brake > 0.1 ? 3.8 : 0.9 + nightFactor * 0.85;
+    headHaloMat.opacity = Math.max(0, nightFactor * 0.34 * damagedFlicker) * (groundClearance < 5 ? 1 : 0.25);
+    tailHaloMat.opacity = Math.max(0, (brake > 0.1 ? 0.38 : 0.12) * Math.max(0.25, nightFactor)) * (groundClearance < 4 ? 1 : 0);
 
     // Functional amber turn indicators
     const indBlink = Math.sin(time * 10) > 0;
@@ -908,6 +937,8 @@ export function createPlayerVehicle(
       });
       leftIndMat.dispose();
       rightIndMat.dispose();
+      headHaloMat.dispose();
+      tailHaloMat.dispose();
       thrusterCoreMat.dispose();
       dashTexture.dispose();
     },
@@ -989,6 +1020,23 @@ export function createTrafficCar(
     r.position.set(wx, 0.32, wz);
     g.add(w, r);
   }
+
+  // Grounded contact shadow disc so traffic cars sit firmly planted on asphalt
+  const cShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 1.18, length * 1.12),
+    new THREE.MeshBasicMaterial({
+      color: 0x05070b,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  cShadow.rotation.x = -Math.PI / 2;
+  cShadow.position.y = 0.04;
+  g.add(cShadow);
 
   return g;
 }

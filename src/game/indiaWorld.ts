@@ -1134,6 +1134,10 @@ export function buildIndiaWorld(
   };
 
   const getDistrictName = (x: number, z: number): string => {
+    if (z > 372 && x < -245) return 'AMPERE Kalyana Mandapam';
+    if (z > 372 && x < -95) return 'Central Bus Station';
+    if (z > 372 && x > 95) return 'AMPERE Railway Station';
+    if (z > 372) return 'Public Event Plaza (Fictional)';
     if (x < -470) return 'Sabarimala Hills · Kerala';
     if (x >= 580 && z < 190) return 'Rameswaram Island · TN';
     if (x >= 395 && x < 580 && z >= 20 && z <= 100) return 'Pamban Sea Bridge';
@@ -1142,10 +1146,10 @@ export function buildIndiaWorld(
     if (z <= -405 && x >= 0) return 'Thiruvanaikaval';
     if (x < -240 && z > 120) return 'Kollywood Film District';
     if (x > 240 && z < 20 && z > -140) return 'TN Administrative District';
-    if (x > 10 && x < 120 && z < -120 && z > -240) return 'Skyline Construction Zone';
+    if (x > 10 && x < 120 && z < -120 && z > -240) return 'AMPERE Construction Zone';
     if (x < -120 && z > -120 && z < 120) return 'Emerald Central Park';
     if (x > 120 && x < 240 && z > -120 && z < 120) return 'Azure Bay Waterfront';
-    return 'Skyline Metro · India';
+    return 'AMPERE Metro · India';
   };
 
   const getSpeedLimitKmh = (x: number, z: number): number => {

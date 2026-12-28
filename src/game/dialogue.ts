@@ -83,8 +83,9 @@ export function getChoicesForNpc(profile: NpcProfile, memory: NpcMemory): NpcDia
 
   return [
     { id: 'greet', label: 'Greet', sublabel: 'வணக்கம்', tone: 'neutral' },
-    { id: 'network', label: 'Network', sublabel: '+25 CR', tone: 'buy' },
-    { id: 'directions', label: 'Ask Directions', sublabel: 'வழி / தகவல்', tone: 'info' },
+    { id: 'temple_route', label: 'Ask Srirangam Route', sublabel: 'கோவில் வழி', tone: 'info' },
+    { id: 'save_contact', label: 'Save Contact', sublabel: 'எண் சேமிக்க', tone: 'buy' },
+    { id: 'invite_outing', label: 'Invite to Outing', sublabel: 'சந்திப்பு அழைப்பு', tone: 'support' },
   ];
 }
 
@@ -247,6 +248,44 @@ export function resolveDialogueChoice(
     };
   }
 
+  if (choiceId === 'temple_route') {
+    return {
+      reply: `${profile.name}: "Go straight on this road, turn right at the next junction, and follow the north avenue to Srirangam Gopuram! Need any other help?"`,
+      tamilLine: 'இந்தச் சாலையில் நேராகச் சென்று அடுத்த சந்திப்பில் வலதுபுறம் திரும்புங்கள். உங்களுக்கு வேறு ஏதாவது உதவி வேண்டுமா?',
+      creditDelta: 0,
+      integrityDelta: 0,
+      friendshipDelta: 10,
+      memoryPatch: { askedDirections: true, greeted: true },
+      sound: 'greet',
+    };
+  }
+
+  if (choiceId === 'save_contact') {
+    return {
+      reply: `${profile.name}: "Sure! I saved my number on your AMPERE phone. Call or message me anytime!"`,
+      tamilLine: 'கண்டிப்பாக! என் எண்ணை உங்கள் போனில் சேமித்துக் கொள்ளுங்கள். எப்போது வேண்டுமானாலும் அழைக்கலாம்!',
+      creditDelta: 0,
+      integrityDelta: 0,
+      friendshipDelta: 14,
+      banner: `Saved ${profile.name} to Phone Contacts`,
+      memoryPatch: { greeted: true },
+      sound: 'checkpoint',
+    };
+  }
+
+  if (choiceId === 'invite_outing') {
+    return {
+      reply: `${profile.name}: "I'd love to catch up at Central Mall or Spice Darbar! Sending a meetup pin to your phone now."`,
+      tamilLine: 'மகிழ்ச்சி! சென்ட்ரல் மால் அல்லது ஸ்பைஸ் தர்பாரில் சந்திக்கலாம்!',
+      creditDelta: 0,
+      integrityDelta: 0,
+      friendshipDelta: 20,
+      banner: `Outing Planned with ${profile.name}`,
+      memoryPatch: { greeted: true },
+      sound: 'checkpoint',
+    };
+  }
+
   if (choiceId === 'network') {
     const isTemple = profile.role === 'musician' || profile.role === 'volunteer' || profile.role === 'pilgrim';
     return {
@@ -262,10 +301,23 @@ export function resolveDialogueChoice(
     };
   }
 
-  // directions / market info
+  // directions / market info — pick varied Tamil lines by role
+  const roleTamilDirections: Partial<Record<string, string>> = {
+    police: 'வணக்கம்! இந்தப் பகுதியில் வேக வரம்பைப் பின்பற்றுங்கள். வேறு உதவி வேண்டுமா?',
+    traffic_police: 'சிக்னலில் இடது பக்கம் திரும்பி நேராகச் செல்லுங்கள். பாதுகாப்பாக ஓட்டுங்கள்!',
+    doctor: 'அப்பல்லோ மருத்துவமனை 24 மணி நேரமும் திறந்திருக்கிறது. ஆம்புலன்ஸுக்கு வழி விடுங்கள்.',
+    shopkeeper: 'வணக்கம்! எங்கே செல்ல வேண்டும்? அருகிலுள்ள கடைகளும் சந்தையும் இதே வீதியில் உள்ளன.',
+    restaurant: 'சூடான ஃபில்டர் காபியும் தோசையும் தயார்! உள்ளே வந்து அமருங்கள்.',
+    student: 'காவேரி டெக் பார்க் இந்தச் சாலை வழியாகப் போனால் 5 நிமிடம்தான்!',
+    teacher: 'நமது பாரம்பரியக் கோவில்களையும் நூலகத்தையும் கட்டாயம் பார்வையிடுங்கள்.',
+    film_crew: 'மெரீனா கடற்கரையில் எங்கள் படப்பிடிப்பு நடக்கிறது — வந்து பாருங்கள்!',
+    tourist: 'இந்த நகரமும் கோவில் கோபுரங்களும் மிகவும் அழகாக இருக்கின்றன!',
+    delivery: 'மத்திய பேருந்து நிலையமும் ரயில் நிலையமும் தெற்குப் பகுதியில் உள்ளன.',
+  };
+
   return {
     reply: `${profile.name}: "${profile.tip}"`,
-    tamilLine: 'தகவலுக்கு எப்போது வேண்டுமானாலும் கேளுங்கள்.',
+    tamilLine: roleTamilDirections[profile.role] ?? 'வணக்கம்! எங்கே செல்ல வேண்டும்? எப்போது வேண்டுமானாலும் கேளுங்கள்.',
     creditDelta: 0,
     integrityDelta: 0,
     friendshipDelta: 6,

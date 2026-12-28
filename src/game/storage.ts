@@ -1,6 +1,7 @@
-import { FUEL_CAPACITY_L, GraphicsQuality, SaveData, WeatherMode } from './types';
+import { FUEL_CAPACITY_L, GraphicsQuality, PhoneThemeId, SaveData, WeatherMode } from './types';
 
-const STORAGE_KEY = 'skyline_flying_city_save_v1';
+const STORAGE_KEY = 'ampere_indian_open_world_save_v2';
+const LEGACY_STORAGE_KEY = 'skyline_flying_city_save_v1';
 
 export function detectDefaultTouch(): boolean {
   if (typeof window === 'undefined') return false;
@@ -22,7 +23,7 @@ export function detectDefaultQuality(): GraphicsQuality {
 
 export function createDefaultSave(): SaveData {
   return {
-    credits: 600,
+    credits: 650,
     distanceKm: 0,
     fuelL: FUEL_CAPACITY_L,
     checkpointsTotal: 0,
@@ -46,6 +47,7 @@ export function createDefaultSave(): SaveData {
     timeOfDay: 17.2,
     weather: 'clear' as WeatherMode,
     muted: false,
+    soundVolume: 0.85,
     showTouchControls: detectDefaultTouch(),
     cameraDistance: 1.0,
     friendships: {},
@@ -55,13 +57,52 @@ export function createDefaultSave(): SaveData {
     permitClaimed: false,
     socialNetworkCount: 0,
     investigationsSolved: 0,
+    language: 'en',
+    voiceEnabled: true,
+    notificationsEnabled: true,
+    phoneTheme: 'midnight',
+    shoppingList: [
+      { id: 'shop_1', label: 'Jasmine Garland (மல்லிகை பூ)', category: 'Flowers', done: false },
+      { id: 'shop_2', label: 'Degree Filter Coffee Powder', category: 'Groceries', done: false },
+      { id: 'shop_3', label: 'Fresh Vegetables (Palavara)', category: 'Groceries', done: false },
+      { id: 'shop_4', label: 'Wedding Gift Sweet Box', category: 'Sweets', done: false },
+    ],
+    phoneMessages: [
+      {
+        id: 'msg_init_1',
+        contactId: 'amma_family',
+        sender: 'contact',
+        textEn: 'Welcome to AMPERE! Drive safely and drop by the Kalyana Mandapam wedding reception later.',
+        textTa: 'வணக்கம்! பாதுகாப்பாகப் பயணியுங்கள். மாலை திருமண மண்டப வரவேற்புக்கு வந்துவிடுங்கள்!',
+        timestampMs: Date.now() - 360000,
+        unread: true,
+      },
+      {
+        id: 'msg_init_2',
+        contactId: 'karthik_friend',
+        sender: 'contact',
+        textEn: 'Bro, meet me near Kaveri Tech Park or Central Mall whenever you are free!',
+        textTa: 'மச்சி, நேரம் கிடைத்தால் காவேரி டெக் பார்க் அல்லது மால் பக்கம் வா!',
+        timestampMs: Date.now() - 180000,
+        unread: true,
+      },
+    ],
+    savedContacts: [],
+    recentDestinations: [],
+    ownedHomes: ['home_midtown'],
+    hotelBooking: null,
+    restaurantOrders: [],
+    activeWaypoint: null,
+    eventTheme: 'tvk',
   };
 }
 
 export function loadSaveData(): SaveData {
   const defaults = createDefaultSave();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const savedFuel =
@@ -88,6 +129,10 @@ export function loadSaveData(): SaveData {
       typeof parsed.drawDistance === 'number' && Number.isFinite(parsed.drawDistance)
         ? Math.max(550, Math.min(1650, parsed.drawDistance))
         : defaults.drawDistance;
+    const validTheme: PhoneThemeId =
+      parsed.phoneTheme === 'obsidian' || parsed.phoneTheme === 'sunrise'
+        ? parsed.phoneTheme
+        : 'midnight';
 
     return {
       ...defaults,
@@ -104,6 +149,10 @@ export function loadSaveData(): SaveData {
           ? parsed.effectsEnabled
           : defaults.effectsEnabled,
       fuelL: savedFuel,
+      soundVolume:
+        typeof parsed.soundVolume === 'number' && Number.isFinite(parsed.soundVolume)
+          ? Math.max(0, Math.min(1, parsed.soundVolume))
+          : defaults.soundVolume,
       cameraDistance: camDist,
       vehicle: {
         ...defaults.vehicle,
@@ -134,6 +183,36 @@ export function loadSaveData(): SaveData {
         typeof parsed.socialNetworkCount === 'number' ? parsed.socialNetworkCount : 0,
       investigationsSolved:
         typeof parsed.investigationsSolved === 'number' ? parsed.investigationsSolved : 0,
+      language: parsed.language === 'ta' ? 'ta' : 'en',
+      voiceEnabled:
+        typeof parsed.voiceEnabled === 'boolean' ? parsed.voiceEnabled : true,
+      notificationsEnabled:
+        typeof parsed.notificationsEnabled === 'boolean' ? parsed.notificationsEnabled : true,
+      phoneTheme: validTheme,
+      shoppingList: Array.isArray(parsed.shoppingList)
+        ? parsed.shoppingList
+        : defaults.shoppingList,
+      phoneMessages: Array.isArray(parsed.phoneMessages)
+        ? parsed.phoneMessages
+        : defaults.phoneMessages,
+      savedContacts: Array.isArray(parsed.savedContacts) ? parsed.savedContacts : [],
+      recentDestinations: Array.isArray(parsed.recentDestinations)
+        ? parsed.recentDestinations
+        : [],
+      ownedHomes: Array.isArray(parsed.ownedHomes) && parsed.ownedHomes.length > 0
+        ? parsed.ownedHomes
+        : defaults.ownedHomes,
+      hotelBooking: parsed.hotelBooking ?? null,
+      restaurantOrders: Array.isArray(parsed.restaurantOrders)
+        ? parsed.restaurantOrders
+        : [],
+      activeWaypoint: parsed.activeWaypoint ?? null,
+      eventTheme:
+        parsed.eventTheme === 'dmk' ||
+        parsed.eventTheme === 'bjp' ||
+        parsed.eventTheme === 'aiadmk'
+          ? parsed.eventTheme
+          : 'tvk',
     };
   } catch {
     return defaults;
@@ -151,6 +230,7 @@ export function persistSaveData(data: SaveData): void {
 export function clearSaveData(): SaveData {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // Ignore
   }

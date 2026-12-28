@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { createAnimalSystem, AnimalSystem } from './animals';
 import { SoundEngine } from './audio';
 import { buildCity, CITY_LIMIT, CityWorld } from './city';
@@ -10,27 +14,44 @@ import {
   resolveDialogueChoice,
 } from './dialogue';
 import { createEnvironment, EnvironmentSystem } from './environment';
+import {
+  getScheduleLabel,
+  HOTEL_LISTINGS,
+  HOUSE_PROPERTIES,
+  PHONE_CONTACTS,
+  PUBLIC_EVENT_THEMES,
+  RESTAURANT_LISTINGS,
+  WORLD_TRANSIT_MARKERS,
+} from './lifeSimData';
 import { createCheckpointVisual, CheckpointVisual, MISSIONS } from './missions';
 import { createNpcSystem, NpcSystem } from './npcs';
+import { speakNpcLine, stopSpeech } from './speech';
 import { clearSaveData, loadSaveData, persistSaveData } from './storage';
 import { createTextureLibrary, TextureLibrary } from './textures';
 import { createTrafficSystem, TrafficSystem } from './traffic';
 import {
+  ActiveCallState,
+  AppLanguage,
   BusinessDef,
   CameraMode,
   ControlState,
+  EventThemeId,
   ExploreSiteDef,
   FUEL_CAPACITY_L,
   GamePhase,
+  GpsWaypoint,
   GraphicsQuality,
   HudSnapshot,
   LOW_FUEL_PCT,
   MapMarker,
+  MeetupTask,
   MissionId,
   NpcInteractionState,
   NpcProfile,
+  PhoneThemeId,
   PoliceState,
   SaveData,
+  ShoppingCategory,
   UPGRADE_COSTS,
   VehicleCustomization,
   VehicleMode,
@@ -79,6 +100,9 @@ export class SkylineEngine {
 
   private isSoftwareGl: boolean;
   private renderer!: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private bloomEnabled = false;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private textures!: TextureLibrary;
@@ -144,16 +168,24 @@ export class SkylineEngine {
   private npcMemories: Record<string, NpcMemory> = {};
   private police: PoliceState = {
     wanted: false,
+    wantedLevel: 0,
     reason: null,
     speedLimitKmh: 70,
     fineAmount: 0,
     alertTimer: 0,
     totalFines: 0,
+    radioMessage: null,
   };
   private policeCooldown = 0;
   private lastBellDistrict = '';
+  private activeCall: ActiveCallState | null = null;
+  private callTickAccum = 0;
+  private orderTickAccum = 0;
+  private activeMeetup: MeetupTask | null = null;
+  private waypointBeacon!: THREE.Group;
+  private weddingChimeCooldown = 0;
 
-  // Walking / Temple & Market Exploration Mode
+  // Walking / Temple, Market & Marriage Hall Exploration Mode
   private isWalking = false;
   private walkerPos = new THREE.Vector3();
   private walkerYaw = 0;
@@ -292,6 +324,17 @@ export class SkylineEngine {
     this.container.innerHTML = '';
     this.container.appendChild(this.renderer.domElement);
 
+    if (!this.isSoftwareGl) {
+      const cw = Math.max(1, this.container.clientWidth);
+      const ch = Math.max(1, this.container.clientHeight);
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      // Selective subtle bloom only for bright emissives (headlights, lamps, Tamil LED boards)
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.24, 0.35, 0.94);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
+
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
@@ -342,6 +385,24 @@ export class SkylineEngine {
     this.scene.add(this.walkerMesh);
 
     this.checkpointVisual = createCheckpointVisual(this.scene);
+
+    // Subtle 3D GPS navigation beacon for Smartphone Map destinations
+    this.waypointBeacon = new THREE.Group();
+    const wpRingMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    const wpBeamMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.16, depthWrite: false });
+    const wpRing = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.4, 24), wpRingMat);
+    wpRing.rotation.x = -Math.PI / 2;
+    wpRing.position.y = 0.65;
+    const wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 3.0, 120, 12, 1, true), wpBeamMat);
+    wpBeam.position.y = 60;
+    this.waypointBeacon.add(wpRing, wpBeam);
+    this.waypointBeacon.visible = Boolean(this.save.activeWaypoint);
+    if (this.save.activeWaypoint) {
+      this.waypointBeacon.position.set(this.save.activeWaypoint.x, 0.2, this.save.activeWaypoint.z);
+    }
+    this.scene.add(this.waypointBeacon);
+    this.city.setEventTheme(this.save.eventTheme);
+    this.sound.setVolume(this.save.soundVolume);
 
     this.particlePosArr = new Float32Array(this.maxParticles * 3);
     const pGeo = new THREE.BufferGeometry();
@@ -406,7 +467,15 @@ export class SkylineEngine {
       ? 1
       : Math.max(0.55, Math.min(2.0, basePr * this.save.resolutionScale));
     this.renderer.setPixelRatio(scaledPr);
-    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+    const cw = Math.max(1, this.container.clientWidth);
+    const ch = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(cw, ch);
+    if (this.composer) {
+      this.composer.setPixelRatio(scaledPr);
+      this.composer.setSize(cw, ch);
+    }
+    this.bloomEnabled =
+      !this.isSoftwareGl && this.save.effectsEnabled && (q === 'high' || q === 'ultra');
     if (this.camera) {
       this.camera.far = this.save.drawDistance;
       this.camera.updateProjectionMatrix();
@@ -486,6 +555,7 @@ export class SkylineEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -618,8 +688,86 @@ export class SkylineEngine {
       onThunder: () => this.sound.playThunder(),
     });
 
-    this.city.update(dt, this.elapsedTime, nightFactor, wetFactor);
+    this.city.update(dt, this.elapsedTime, nightFactor, wetFactor, _focusPos);
     this.checkpointVisual.update(this.elapsedTime);
+    if (this.waypointBeacon) {
+      this.waypointBeacon.visible = Boolean(this.save.activeWaypoint);
+      if (this.save.activeWaypoint) {
+        this.waypointBeacon.position.set(this.save.activeWaypoint.x, 0.2, this.save.activeWaypoint.z);
+        this.waypointBeacon.rotation.y = this.elapsedTime * 0.9;
+      }
+    }
+    this.traffic?.setPursuitMode(this.police.wanted);
+
+    // Tick simulated phone call duration
+    if (this.activeCall && this.activeCall.status === 'connected') {
+      this.callTickAccum += dt;
+      if (this.callTickAccum >= 1) {
+        this.callTickAccum -= 1;
+        this.activeCall = {
+          ...this.activeCall,
+          durationSec: this.activeCall.durationSec + 1,
+        };
+      }
+    }
+
+    // Advance restaurant delivery order statuses
+    this.orderTickAccum += dt;
+    if (this.orderTickAccum >= 2.5 && this.save.restaurantOrders.length > 0) {
+      this.orderTickAccum = 0;
+      let changed = false;
+      const nowMs = Date.now();
+      this.save.restaurantOrders = this.save.restaurantOrders.map((o) => {
+        const ageSec = (nowMs - o.createdAtMs) / 1000;
+        if (o.status === 'Preparing' && ageSec > 10) {
+          changed = true;
+          return { ...o, status: 'Out for Delivery' };
+        }
+        if (o.status === 'Out for Delivery' && ageSec > 24) {
+          changed = true;
+          this.showBanner(`Order Delivered: ${o.restaurantName}`);
+          if (this.save.notificationsEnabled) this.sound.playMessagePing();
+          return { ...o, status: 'Delivered' };
+        }
+        return o;
+      });
+      if (changed) persistSaveData(this.save);
+    }
+
+    // Check active friend outing arrival
+    if (this.activeMeetup && this.activeMeetup.phase !== 'done') {
+      const mDist = Math.hypot(activeFocus.x - this.activeMeetup.x, activeFocus.z - this.activeMeetup.z);
+      if (mDist < 24) {
+        this.activeMeetup = {
+          ...this.activeMeetup,
+          phase: 'done',
+          message: `Met ${this.activeMeetup.friendName} at ${this.activeMeetup.destinationName}! +15 Friendship`,
+        };
+        this.save.socialNetworkCount += 1;
+        this.showBanner(this.activeMeetup.message);
+        this.sound.playCheckpoint(true);
+        persistSaveData(this.save);
+      }
+    }
+
+    // Check active GPS waypoint arrival
+    if (this.save.activeWaypoint && this.phase === 'playing') {
+      const wDist = Math.hypot(activeFocus.x - this.save.activeWaypoint.x, activeFocus.z - this.save.activeWaypoint.z);
+      if (wDist < 18) {
+        this.showBanner(`Arrived at ${this.save.activeWaypoint.label}`);
+        this.sound.playCheckpoint(false);
+        this.save.activeWaypoint = null;
+        persistSaveData(this.save);
+      }
+    }
+
+    // Gentle festive wedding chime when inside/near AMPERE Kalyana Mandapam
+    if (this.weddingChimeCooldown > 0) this.weddingChimeCooldown -= dt;
+    if (this.phase === 'playing' && this.city.isNearMarriageHall(activeFocus) && this.weddingChimeCooldown <= 0) {
+      this.weddingChimeCooldown = 18;
+      this.sound.playWeddingChime();
+    }
+
     this.updateParticles(dt);
 
     const speedMs = this.carVel.length();
@@ -660,7 +808,19 @@ export class SkylineEngine {
     );
 
     this.updateCamera(dt, speedMs);
-    this.renderer.render(this.scene, this.camera);
+
+    // Dynamic GTA-style exposure & selective bloom intensity across Day / Golden Hour / Night
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 1.18, nightFactor);
+    if (this.bloomPass) {
+      this.bloomPass.strength = this.save.quality === 'ultra'
+        ? THREE.MathUtils.lerp(0.18, 0.42, nightFactor)
+        : THREE.MathUtils.lerp(0.12, 0.3, nightFactor);
+    }
+    if (this.composer && this.bloomEnabled) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (now - this.lastHudPush > 68) {
       this.lastHudPush = now;
@@ -1236,23 +1396,30 @@ export class SkylineEngine {
       this.police.alertTimer -= dt;
       if (this.police.alertTimer <= 0) {
         this.police.wanted = false;
+        this.police.wantedLevel = 0;
         this.police.reason = null;
+        this.police.radioMessage = null;
       }
     }
 
     if (this.mode === 'drive' && this.policeCooldown <= 0) {
       const nearPolDist = this.traffic.getNearestPoliceDist(this.carPos);
       if (nearPolDist < 65 && speedKmhNow > speedLimit + 28) {
-        const fine = 50;
+        const excess = speedKmhNow - speedLimit;
+        const level = excess > 75 ? 3 : excess > 48 ? 2 : 1;
+        const fine = level === 3 ? 120 : level === 2 ? 80 : 50;
         this.police.wanted = true;
+        this.police.wantedLevel = level;
         this.police.reason = `Speeding (${Math.round(speedKmhNow)} in ${speedLimit} zone)`;
         this.police.fineAmount = fine;
-        this.police.alertTimer = 5.5;
+        this.police.alertTimer = 10 + level * 4;
+        this.police.radioMessage = `Unit 4 to Dispatch: Vehicle ${Math.round(speedKmhNow)} km/h in ${speedLimit} zone near ${districtNow}.`;
         this.save.finesOwed += fine;
         this.police.totalFines = this.save.finesOwed;
         this.policeCooldown = 14;
+        this.sound.playRadioBeep();
         this.sound.playSiren();
-        this.showBanner(`Traffic Police Notice · Fine ${fine} CR (Pay at Secretariat/Bank)`);
+        this.showBanner(`Traffic Police Notice (${level}★) · Fine ${fine} CR`);
         persistSaveData(this.save);
       }
     }
@@ -1549,6 +1716,19 @@ export class SkylineEngine {
           kind: 'market' as const,
           label: s.name,
         })),
+      ...WORLD_TRANSIT_MARKERS.map((m) => ({
+        x: m.x,
+        z: m.z,
+        kind: m.kind,
+        label: m.name,
+      })),
+      ...HOUSE_PROPERTIES.map((h) => ({
+        x: h.x,
+        z: h.z,
+        kind: 'house' as const,
+        discovered: this.save.ownedHomes.includes(h.id),
+        label: h.name,
+      })),
     ]);
   }
 
@@ -1567,6 +1747,23 @@ export class SkylineEngine {
       speedKmh <= 12 &&
       this.save.fuelL < FUEL_CAPACITY_L - 0.5 &&
       this.mode === 'drive';
+
+    const waypointDistM = this.save.activeWaypoint
+      ? Math.round(
+          Math.hypot(
+            (this.isWalking ? this.walkerPos.x : this.carPos.x) - this.save.activeWaypoint.x,
+            (this.isWalking ? this.walkerPos.z : this.carPos.z) - this.save.activeWaypoint.z
+          )
+        )
+      : null;
+
+    const unreadMessages = this.save.phoneMessages.filter((m) => m.unread).length;
+    const nearVideoScreen = this.city?.getNearestVideoScreen
+      ? this.city.getNearestVideoScreen(this.isWalking ? this.walkerPos : this.carPos)
+      : null;
+    const nearEventGround = this.city?.isNearEventGround
+      ? this.city.isNearEventGround(this.isWalking ? this.walkerPos : this.carPos)
+      : false;
 
     this.onHudUpdate({
       phase: this.phase,
@@ -1600,7 +1797,7 @@ export class SkylineEngine {
         ? this.activeExploreSite.name
         : this.city
         ? this.city.getDistrictName(this.carPos.x, this.carPos.z)
-        : 'Skyline Metro',
+        : 'AMPERE Metro',
       timeOfDay: this.save.timeOfDay,
       weather: this.save.weather,
       isOnPad: this.isOnPad,
@@ -1631,6 +1828,7 @@ export class SkylineEngine {
       effectsEnabled: this.save.effectsEnabled,
       autoCycleTime: this.save.autoCycleTime,
       muted: this.save.muted,
+      soundVolume: this.save.soundVolume,
       showTouchControls: this.save.showTouchControls,
       discoveredLandmarks: [...this.save.discoveredLandmarks],
       bestTimes: { ...this.save.bestTimes },
@@ -1654,6 +1852,26 @@ export class SkylineEngine {
       activeExploreSite: this.activeExploreSite,
       nearBell: this.nearBell,
       nearSanctum: this.nearSanctum,
+      language: this.save.language,
+      voiceEnabled: this.save.voiceEnabled,
+      notificationsEnabled: this.save.notificationsEnabled,
+      phoneTheme: this.save.phoneTheme,
+      shoppingList: [...this.save.shoppingList],
+      phoneMessages: [...this.save.phoneMessages],
+      unreadMessages,
+      savedContacts: [...this.save.savedContacts],
+      recentDestinations: [...this.save.recentDestinations],
+      ownedHomes: [...this.save.ownedHomes],
+      hotelBooking: this.save.hotelBooking ? { ...this.save.hotelBooking } : null,
+      restaurantOrders: [...this.save.restaurantOrders],
+      activeCall: this.activeCall ? { ...this.activeCall } : null,
+      activeWaypoint: this.save.activeWaypoint ? { ...this.save.activeWaypoint } : null,
+      waypointDistM,
+      activeMeetup: this.activeMeetup ? { ...this.activeMeetup } : null,
+      nearVideoScreen,
+      nearEventGround,
+      eventTheme: this.save.eventTheme,
+      friendships: { ...this.save.friendships },
     });
   }
 
@@ -1733,6 +1951,9 @@ export class SkylineEngine {
         this.save.finesOwed -= pay;
         this.police.totalFines = this.save.finesOwed;
         this.police.wanted = false;
+        this.police.wantedLevel = 0;
+        this.police.reason = null;
+        this.police.radioMessage = null;
         this.businessFeedback =
           this.save.finesOwed <= 0
             ? `Settled ${pay} CR fine. Record cleared!`
@@ -1864,21 +2085,44 @@ export class SkylineEngine {
     this.emitHud();
   }
 
+  private describeSpeechResult(res: { spoke: boolean; reason?: string; voiceUsed?: string }): string {
+    if (res.spoke) return `Speaking (${res.voiceUsed ?? 'Voice'})`;
+    if (res.reason === 'no_tamil_voice') {
+      return 'No Tamil (ta-IN) voice installed on this device — showing Tamil text';
+    }
+    if (res.reason === 'disabled') return 'Voice muted';
+    if (res.reason === 'unsupported') return 'Voice synthesis unavailable in this browser';
+    return 'Text only';
+  }
+
   public interactWithNearestNpc(): void {
     this.sound.unlock(this.save.muted);
     if (!this.nearNpc) return;
     this.openBusiness = null;
     const score = this.save.friendships[this.nearNpc.id] ?? 0;
     const mem = this.npcMemories[this.nearNpc.id] ?? {};
+    const tamilGreeting = mem.greeted ? 'மீண்டும் சந்தித்ததில் மகிழ்ச்சி!' : 'வணக்கம்! நலமா இருக்கீங்களா?';
+    const speakText = this.save.language === 'ta' ? tamilGreeting : this.nearNpc.greeting;
+    const res = speakNpcLine(
+      speakText,
+      this.nearNpc.role,
+      this.save.language,
+      this.save.voiceEnabled && !this.save.muted,
+      this.save.soundVolume
+    );
+    const contactSaved = this.save.savedContacts.some((c) => c.npcId === this.nearNpc?.id || c.id === `npc_${this.nearNpc?.id}`);
     this.activeNpc = {
       profile: this.nearNpc,
       friendship: score,
       relationLabel: this.getRelationLabel(score),
+      scheduleLabel: getScheduleLabel(this.nearNpc.role, this.save.timeOfDay, this.save.language),
       lastReply: null,
-      tamilLine: mem.greeted ? 'மீண்டும் சந்தித்ததில் மகிழ்ச்சி!' : 'வணக்கம்!',
+      tamilLine: tamilGreeting,
       memoryNote: formatMemoryNote(mem),
       choices: getChoicesForNpc(this.nearNpc, mem),
       negotiatedPrice: mem.bargainedPrice ?? null,
+      contactSaved,
+      speechStatus: this.describeSpeechResult(res),
     };
     this.sound.playGreet();
     this.emitHud();
@@ -1901,6 +2145,47 @@ export class SkylineEngine {
     if (choiceId === 'network' || choiceId === 'support') {
       this.save.socialNetworkCount += 1;
     }
+
+    let contactSaved = this.save.savedContacts.some((c) => c.npcId === p.id || c.id === `npc_${p.id}`);
+    if (choiceId === 'save_contact' && !contactSaved) {
+      this.save.savedContacts.push({
+        id: `npc_${p.id}`,
+        name: p.name,
+        roleLabel: p.roleLabel,
+        phoneNumber: `9840${String(Math.floor(10000 + Math.abs(p.id.length * 1379) % 89999))}`,
+        district: p.district,
+        x: Math.round(this.carPos.x),
+        z: Math.round(this.carPos.z),
+        npcId: p.id,
+      });
+      contactSaved = true;
+      this.sound.playMessagePing();
+      this.showBanner(`Saved ${p.name} to Contacts`);
+    }
+
+    if (choiceId === 'invite_outing') {
+      const destX = 60;
+      const destZ = 202;
+      this.activeMeetup = {
+        id: `meetup_${Date.now()}`,
+        friendName: p.name,
+        destinationName: 'Spice Darbar (Filter Coffee)',
+        x: destX,
+        z: destZ,
+        phase: 'going_to_friend',
+        message: `Meet ${p.name} at Spice Darbar!`,
+      };
+      this.setGpsWaypoint({
+        id: 'meetup_spice_darbar',
+        label: `Meetup · ${p.name}`,
+        tamilLabel: `சந்திப்பு · ${p.name}`,
+        x: destX,
+        z: destZ,
+        category: 'Meetup',
+      });
+      this.showBanner(`Outing set! Drive to Spice Darbar to meet ${p.name}`);
+    }
+
     if (outcome.banner) {
       this.showBanner(outcome.banner);
     }
@@ -1909,21 +2194,54 @@ export class SkylineEngine {
     else if (outcome.sound === 'checkpoint') this.sound.playCheckpoint(false);
     else this.sound.playGreet();
 
+    const speakText = this.save.language === 'ta' ? outcome.tamilLine : outcome.reply.replace(/^[^:]+:\s*"?|"?$/g, '');
+    const res = speakNpcLine(
+      speakText,
+      p.role,
+      this.save.language,
+      this.save.voiceEnabled && !this.save.muted,
+      this.save.soundVolume
+    );
+
     this.activeNpc = {
       profile: p,
       friendship: score,
       relationLabel: this.getRelationLabel(score),
+      scheduleLabel: getScheduleLabel(p.role, this.save.timeOfDay, this.save.language),
       lastReply: outcome.reply,
       tamilLine: outcome.tamilLine,
       memoryNote: formatMemoryNote(nextMem),
       choices: getChoicesForNpc(p, nextMem),
       negotiatedPrice: nextMem.bargainedPrice ?? null,
+      contactSaved,
+      speechStatus: this.describeSpeechResult(res),
     };
     persistSaveData(this.save);
     this.emitHud();
   }
 
+  public replayNpcSpeech(): void {
+    if (!this.activeNpc) return;
+    const text =
+      this.save.language === 'ta'
+        ? this.activeNpc.tamilLine ?? 'வணக்கம்!'
+        : this.activeNpc.lastReply?.replace(/^[^:]+:\s*"?|"?$/g, '') ?? this.activeNpc.profile.greeting;
+    const res = speakNpcLine(
+      text,
+      this.activeNpc.profile.role,
+      this.save.language,
+      !this.save.muted,
+      this.save.soundVolume
+    );
+    this.activeNpc = {
+      ...this.activeNpc,
+      speechStatus: this.describeSpeechResult(res),
+    };
+    this.emitHud();
+  }
+
   public closeNpcDialog(): void {
+    stopSpeech();
     this.activeNpc = null;
     this.emitHud();
   }
@@ -2113,8 +2431,392 @@ export class SkylineEngine {
     this.repairAndResetVehicle();
   }
 
+  // ---- AMPERE Smartphone, Tamil Voice, Life Sim, Video & Public Event API ----
+
+  public setLanguage(lang: AppLanguage): void {
+    this.save.language = lang;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setVoiceEnabled(enabled: boolean): void {
+    this.save.voiceEnabled = enabled;
+    if (!enabled) stopSpeech();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setNotificationsEnabled(enabled: boolean): void {
+    this.save.notificationsEnabled = enabled;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setSoundVolume(volume: number): void {
+    this.save.soundVolume = Math.max(0, Math.min(1, volume));
+    this.sound.setVolume(this.save.soundVolume);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setPhoneTheme(theme: PhoneThemeId): void {
+    this.save.phoneTheme = theme;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public addShoppingItem(label: string, category: ShoppingCategory): void {
+    const clean = label.trim();
+    if (!clean) return;
+    this.save.shoppingList.unshift({
+      id: `item_${Date.now()}`,
+      label: clean,
+      category,
+      done: false,
+    });
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public toggleShoppingItem(id: string): void {
+    this.save.shoppingList = this.save.shoppingList.map((it) =>
+      it.id === id ? { ...it, done: !it.done } : it
+    );
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public removeShoppingItem(id: string): void {
+    this.save.shoppingList = this.save.shoppingList.filter((it) => it.id !== id);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public markMessagesRead(contactId?: string): void {
+    this.save.phoneMessages = this.save.phoneMessages.map((m) =>
+      !contactId || m.contactId === contactId ? { ...m, unread: false } : m
+    );
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public sendPhoneMessage(contactId: string, text: string): void {
+    const clean = text.trim();
+    if (!clean) return;
+    const now = Date.now();
+    this.save.phoneMessages.push({
+      id: `msg_${now}_p`,
+      contactId,
+      sender: 'player',
+      textEn: clean,
+      textTa: clean,
+      timestampMs: now,
+      unread: false,
+    });
+    const base = PHONE_CONTACTS.find((c) => c.id === contactId);
+    const saved = this.save.savedContacts.find((c) => c.id === contactId);
+    const replyEn = base
+      ? base.id === 'police_100'
+        ? 'Received! Follow local lane markings or visit Horizon Bank to clear any pending notices.'
+        : base.id === 'ambulance_108'
+        ? 'Thank you for checking in. Stay alert near West Avenue emergency cones.'
+        : `Got your message! ${base.greetingEn}`
+      : saved
+      ? `Vanakkam! Glad to hear from you. Catch up around ${saved.district} soon!`
+      : 'Message received! Vanakkam.';
+    const replyTa = base ? base.greetingTa : 'வணக்கம்! உங்கள் செய்தி கிடைத்தது. விரைவில் சந்திப்போம்!';
+
+    this.save.phoneMessages.push({
+      id: `msg_${now + 1}_c`,
+      contactId,
+      sender: 'contact',
+      textEn: replyEn,
+      textTa: replyTa,
+      timestampMs: now + 600,
+      unread: false,
+    });
+    this.sound.playMessagePing();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public startPhoneCall(contactId: string): void {
+    this.sound.unlock(this.save.muted);
+    const base = PHONE_CONTACTS.find((c) => c.id === contactId);
+    const saved = this.save.savedContacts.find((c) => c.id === contactId);
+    const name = base?.name ?? saved?.name ?? 'Contact';
+    const tamilName = base?.tamilName ?? saved?.tamilName ?? name;
+    const roleLabel = base?.roleLabel ?? saved?.roleLabel ?? 'Local Contact';
+    const lineEn = base?.greetingEn ?? `Hello! Calling from ${saved?.district ?? 'AMPERE City'}.`;
+    const lineTa = base?.greetingTa ?? 'வணக்கம்! ஆம்பியர் நகரத்திலிருந்து பேசுகிறேன்.';
+    this.activeCall = {
+      contactId,
+      name,
+      tamilName,
+      roleLabel,
+      direction: 'outgoing',
+      status: 'connected',
+      durationSec: 0,
+      lineEn,
+      lineTa,
+      role: base?.role ?? 'pedestrian',
+    };
+    this.callTickAccum = 0;
+    this.sound.playPhoneRing();
+    speakNpcLine(
+      this.save.language === 'ta' ? lineTa : lineEn,
+      this.activeCall.role,
+      this.save.language,
+      this.save.voiceEnabled && !this.save.muted,
+      this.save.soundVolume
+    );
+    this.emitHud();
+  }
+
+  public answerPhoneCall(): void {
+    if (!this.activeCall) return;
+    this.activeCall = { ...this.activeCall, status: 'connected', durationSec: 0 };
+    speakNpcLine(
+      this.save.language === 'ta' ? this.activeCall.lineTa : this.activeCall.lineEn,
+      this.activeCall.role,
+      this.save.language,
+      this.save.voiceEnabled && !this.save.muted,
+      this.save.soundVolume
+    );
+    this.emitHud();
+  }
+
+  public rejectPhoneCall(): void {
+    stopSpeech();
+    this.activeCall = null;
+    this.emitHud();
+  }
+
+  public endPhoneCall(): void {
+    stopSpeech();
+    this.activeCall = null;
+    this.emitHud();
+  }
+
+  public setGpsWaypoint(wp: GpsWaypoint): void {
+    this.save.activeWaypoint = wp;
+    this.save.recentDestinations = [
+      wp,
+      ...this.save.recentDestinations.filter((d) => d.id !== wp.id),
+    ].slice(0, 6);
+    if (this.waypointBeacon) {
+      this.waypointBeacon.position.set(wp.x, 0, wp.z);
+      this.waypointBeacon.visible = true;
+    }
+    this.showBanner(`GPS Route Set: ${wp.label}`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public clearGpsWaypoint(): void {
+    this.save.activeWaypoint = null;
+    if (this.waypointBeacon) this.waypointBeacon.visible = false;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public buyOrNavigateHouse(houseId: string): void {
+    const house = HOUSE_PROPERTIES.find((h) => h.id === houseId);
+    if (!house) return;
+    if (!this.save.ownedHomes.includes(house.id)) {
+      if (this.save.credits < house.priceCr) {
+        this.showBanner(`Need ${house.priceCr} CR to buy ${house.name}`);
+        this.emitHud();
+        return;
+      }
+      this.save.credits -= house.priceCr;
+      this.save.ownedHomes.push(house.id);
+      this.sound.playCheckpoint(true);
+      this.showBanner(`Purchased ${house.name}!`);
+      this.notifyMapMarkers();
+    }
+    this.setGpsWaypoint({
+      id: house.id,
+      label: house.name,
+      tamilLabel: house.tamilName,
+      x: house.x,
+      z: house.z,
+      category: 'House',
+    });
+  }
+
+  public bookHotelRoom(hotelId: string, roomId: string): void {
+    const hotel = HOTEL_LISTINGS.find((h) => h.id === hotelId);
+    const room = hotel?.rooms.find((r) => r.id === roomId);
+    if (!hotel || !room) return;
+    if (this.save.credits < room.ratePerNight) {
+      this.showBanner(`Need ${room.ratePerNight} CR for ${room.name}`);
+      this.emitHud();
+      return;
+    }
+    this.save.credits -= room.ratePerNight;
+    this.integrity = 100;
+    if (room.id === 'mg_exec' || room.id === 'hi_family') {
+      this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 40);
+    }
+    this.save.hotelBooking = {
+      hotelId: hotel.id,
+      hotelName: hotel.name,
+      roomId: room.id,
+      roomName: room.name,
+      ratePerNight: room.ratePerNight,
+      checkedInAtMs: Date.now(),
+    };
+    this.sound.playCheckpoint(false);
+    this.showBanner(`Checked in: ${room.name} at ${hotel.name}`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public orderRoomService(hotelId: string, dishId: string): void {
+    const hotel = HOTEL_LISTINGS.find((h) => h.id === hotelId);
+    const dish = hotel?.roomServiceMenu.find((d) => d.id === dishId);
+    if (!hotel || !dish) return;
+    if (this.save.credits < dish.priceCr) {
+      this.showBanner(`Need ${dish.priceCr} CR for ${dish.name}`);
+      this.emitHud();
+      return;
+    }
+    this.save.credits -= dish.priceCr;
+    this.integrity = Math.min(100, this.integrity + dish.integrityBonus);
+    this.save.restaurantOrders.unshift({
+      id: `ord_${Date.now()}`,
+      restaurantName: `${hotel.name} Room Service`,
+      itemsSummary: dish.name,
+      totalCr: dish.priceCr,
+      status: 'Preparing',
+      createdAtMs: Date.now(),
+    });
+    this.save.restaurantOrders = this.save.restaurantOrders.slice(0, 8);
+    this.sound.playMessagePing();
+    this.showBanner(`Ordered ${dish.name} (Preparing)`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public checkoutHotel(): void {
+    if (!this.save.hotelBooking) return;
+    this.showBanner(`Checked out of ${this.save.hotelBooking.hotelName}`);
+    this.save.hotelBooking = null;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public orderRestaurantFood(restaurantId: string, dishId: string): void {
+    const rest = RESTAURANT_LISTINGS.find((r) => r.id === restaurantId);
+    const dish = rest?.dishes.find((d) => d.id === dishId);
+    if (!rest || !dish) return;
+    if (this.save.credits < dish.priceCr) {
+      this.showBanner(`Need ${dish.priceCr} CR for ${dish.name}`);
+      this.emitHud();
+      return;
+    }
+    this.save.credits -= dish.priceCr;
+    this.integrity = Math.min(100, this.integrity + dish.integrityBonus);
+    this.save.restaurantOrders.unshift({
+      id: `ord_${Date.now()}`,
+      restaurantName: rest.name,
+      itemsSummary: dish.name,
+      totalCr: dish.priceCr,
+      status: 'Preparing',
+      createdAtMs: Date.now(),
+    });
+    this.save.restaurantOrders = this.save.restaurantOrders.slice(0, 8);
+    this.sound.playMessagePing();
+    this.showBanner(`Order Placed: ${dish.name} (${dish.priceCr} CR)`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public inviteFriendFromPhone(contactId: string): void {
+    const contact = PHONE_CONTACTS.find((c) => c.id === contactId);
+    if (!contact) return;
+    this.activeMeetup = {
+      id: `meetup_${Date.now()}`,
+      friendName: contact.name,
+      destinationName: `${contact.district} Meetup`,
+      x: contact.x,
+      z: contact.z,
+      phase: 'going_to_friend',
+      message: `Head to ${contact.district} to meet ${contact.name}!`,
+    };
+    this.setGpsWaypoint({
+      id: `meet_${contact.id}`,
+      label: `Meet ${contact.name}`,
+      tamilLabel: `சந்திப்பு · ${contact.tamilName}`,
+      x: contact.x,
+      z: contact.z,
+      category: 'Meetup',
+    });
+    this.sound.playMessagePing();
+    this.emitHud();
+  }
+
+  public setEventTheme(theme: EventThemeId): void {
+    this.save.eventTheme = theme;
+    this.city?.setEventTheme?.(theme);
+    const meta = PUBLIC_EVENT_THEMES.find((t) => t.id === theme);
+    if (meta) {
+      this.showBanner(`${meta.partyTag}: ${meta.titleEn}`);
+      speakNpcLine(
+        this.save.language === 'ta' ? meta.speechTa : meta.speechEn,
+        'system',
+        this.save.language,
+        this.save.voiceEnabled && !this.save.muted,
+        this.save.soundVolume
+      );
+    }
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public toggleNearestVideoPlayback(): void {
+    const pos = this.isWalking ? this.walkerPos : this.carPos;
+    const screen = this.city?.getNearestVideoScreen?.(pos);
+    if (!screen) return;
+    this.city?.toggleVideoScreenPlayback?.(screen.id);
+    this.emitHud();
+  }
+
+  public cycleNearestVideoChannel(): void {
+    const pos = this.isWalking ? this.walkerPos : this.carPos;
+    const screen = this.city?.getNearestVideoScreen?.(pos);
+    if (!screen) return;
+    this.city?.cycleVideoScreenChannel?.(screen.id);
+    this.emitHud();
+  }
+
+  public payFinesNow(): void {
+    if (this.save.finesOwed <= 0) return;
+    const pay = Math.min(this.save.credits, this.save.finesOwed);
+    if (pay <= 0) {
+      this.showBanner('Not enough credits to settle fines');
+      this.emitHud();
+      return;
+    }
+    this.save.credits -= pay;
+    this.save.finesOwed -= pay;
+    this.police.totalFines = this.save.finesOwed;
+    if (this.save.finesOwed <= 0) {
+      this.police.wanted = false;
+      this.police.wantedLevel = 0;
+      this.police.reason = null;
+      this.police.radioMessage = null;
+    }
+    this.sound.playGreet();
+    this.showBanner(`Paid ${pay} CR fine${this.save.finesOwed <= 0 ? ' · Clear Record!' : ''}`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
   public dispose(): void {
     this.disposed = true;
+    stopSpeech();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
 
@@ -2132,6 +2834,14 @@ export class SkylineEngine {
     }
 
     this.sound.dispose();
+    this.waypointBeacon?.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+        else m.material.dispose();
+      }
+    });
     this.walkerMesh?.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
@@ -2150,6 +2860,8 @@ export class SkylineEngine {
     this.textures?.dispose();
     this.particlePoints?.geometry.dispose();
     (this.particlePoints?.material as THREE.Material | undefined)?.dispose();
+    this.bloomPass?.dispose();
+    this.composer?.dispose();
     this.renderer?.dispose();
   }
 }

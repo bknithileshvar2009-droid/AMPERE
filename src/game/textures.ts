@@ -29,6 +29,7 @@ export interface TextureLibrary {
   waterBumpMap: THREE.CanvasTexture;
   helipadMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
+  glowDiscMap: THREE.CanvasTexture;
   carbonMap: THREE.CanvasTexture;
   tireTreadMap: THREE.CanvasTexture;
   stationBayMap: THREE.CanvasTexture;
@@ -273,7 +274,7 @@ function createSidewalkTexture(anisotropy: number) {
     ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
   }
 
-  ctx.strokeStyle = 'rgba(38,43,50,0.42)';
+  ctx.strokeStyle = 'rgba(38,43,50,0.48)';
   ctx.lineWidth = 2;
   for (let p = 0; p <= 256; p += 64) {
     ctx.beginPath();
@@ -285,6 +286,12 @@ function createSidewalkTexture(anisotropy: number) {
     ctx.lineTo(256, p);
     ctx.stroke();
   }
+  // Subtle paving-stone corner wear & warm curb dust
+  const dust = ctx.createLinearGradient(0, 224, 0, 256);
+  dust.addColorStop(0, 'rgba(92,76,58,0)');
+  dust.addColorStop(1, 'rgba(92,76,58,0.28)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, 224, 256, 32);
 
   return configureTex(c, anisotropy, true, 6, 6);
 }
@@ -387,6 +394,21 @@ function createContactShadowTexture(anisotropy: number) {
   return configureTex(c, anisotropy, true, 1, 1, THREE.ClampToEdgeWrapping);
 }
 
+function createGlowDiscTexture(anisotropy: number) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 126);
+  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.32, 'rgba(255,255,255,0.46)');
+  grad.addColorStop(0.7, 'rgba(255,255,255,0.1)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  return configureTex(c, anisotropy, true, 1, 1, THREE.ClampToEdgeWrapping);
+}
+
 function createCarbonTexture(anisotropy: number) {
   const c = document.createElement('canvas');
   c.width = 64;
@@ -479,7 +501,7 @@ function createStationSignTexture(anisotropy: number) {
   ctx.fillStyle = '#f8fafc';
   ctx.font = '700 54px Oxanium, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SKYLINE FUEL', 256, 78);
+  ctx.fillText('AMPERE FUEL', 256, 78);
 
   return configureTex(c, anisotropy, true, 1, 1, THREE.ClampToEdgeWrapping);
 }
@@ -1115,7 +1137,7 @@ function createIndianFuelFasciaTexture(anisotropy: number) {
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 46px Oxanium, system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('SKYLINE OIL', 128, 72);
+  ctx.fillText('AMPERE OIL', 128, 72);
   ctx.fillStyle = '#fef08a';
   ctx.font = '600 18px "Noto Sans Tamil", system-ui, sans-serif';
   ctx.fillText('பெட்ரோல் · டீசல் · AERO-FUEL', 130, 96);
@@ -1132,6 +1154,7 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
   const waterBumpMap = createWaterBumpTexture(anisotropy);
   const helipadMap = createHelipadTexture(anisotropy);
   const contactShadowMap = createContactShadowTexture(anisotropy);
+  const glowDiscMap = createGlowDiscTexture(anisotropy);
   const carbonMap = createCarbonTexture(anisotropy);
   const tireTreadMap = createTireTreadTexture(anisotropy);
   const stationBayMap = createStationBayTexture(anisotropy);
@@ -1223,6 +1246,7 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
     waterBumpMap,
     helipadMap,
     contactShadowMap,
+    glowDiscMap,
     carbonMap,
     tireTreadMap,
     stationBayMap,
@@ -1254,6 +1278,7 @@ export function createTextureLibrary(anisotropy: number): TextureLibrary {
     waterBumpMap,
     helipadMap,
     contactShadowMap,
+    glowDiscMap,
     carbonMap,
     tireTreadMap,
     stationBayMap,

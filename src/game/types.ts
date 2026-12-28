@@ -10,6 +10,22 @@ export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
 export type PaintFinish = 'gloss' | 'satin' | 'matte';
 
+export type AppLanguage = 'en' | 'ta';
+
+export type SmartphoneAppId =
+  | 'home'
+  | 'gps'
+  | 'contacts'
+  | 'calls'
+  | 'messages'
+  | 'house'
+  | 'shopping'
+  | 'hotels'
+  | 'restaurants'
+  | 'settings';
+
+export type EventThemeId = 'tvk' | 'dmk' | 'bjp' | 'aiadmk';
+
 export type MissionId =
   | 'free'
   | 'downtown'
@@ -17,7 +33,9 @@ export type MissionId =
   | 'vertiport'
   | 'pilgrimage'
   | 'film_shoot'
-  | 'investigation';
+  | 'investigation'
+  | 'emergency_rescue'
+  | 'event_evacuation';
 
 export const FUEL_CAPACITY_L = 600;
 export const LOW_FUEL_PCT = 20;
@@ -97,22 +115,117 @@ export interface NpcDialogueChoice {
   tone: 'neutral' | 'bargain' | 'buy' | 'temple' | 'info' | 'support';
 }
 
+export type PhoneThemeId = 'midnight' | 'obsidian' | 'sunrise';
+
+export type ShoppingCategory = 'Groceries' | 'Flowers' | 'Fuel & Car' | 'Sweets' | 'Other';
+
+export interface ShoppingItem {
+  id: string;
+  label: string;
+  category: ShoppingCategory;
+  done: boolean;
+}
+
+export interface PhoneMessage {
+  id: string;
+  contactId: string;
+  sender: 'player' | 'contact';
+  textEn: string;
+  textTa: string;
+  timestampMs: number;
+  unread?: boolean;
+}
+
+export interface SavedContactEntry {
+  id: string;
+  name: string;
+  tamilName?: string;
+  roleLabel: string;
+  phoneNumber: string;
+  district: string;
+  x: number;
+  z: number;
+  npcId?: string;
+}
+
+export interface HotelBooking {
+  hotelId: string;
+  hotelName: string;
+  roomId: string;
+  roomName: string;
+  ratePerNight: number;
+  checkedInAtMs: number;
+}
+
+export interface RestaurantOrder {
+  id: string;
+  restaurantName: string;
+  itemsSummary: string;
+  totalCr: number;
+  status: 'Preparing' | 'Out for Delivery' | 'Delivered';
+  createdAtMs: number;
+}
+
+export interface ActiveCallState {
+  contactId: string;
+  name: string;
+  tamilName: string;
+  roleLabel: string;
+  direction: 'outgoing' | 'incoming';
+  status: 'ringing' | 'connected' | 'ended';
+  durationSec: number;
+  lineEn: string;
+  lineTa: string;
+  role: NpcRole | 'hotel' | 'dispatcher' | 'wedding';
+}
+
+export interface GpsWaypoint {
+  id: string;
+  label: string;
+  tamilLabel?: string;
+  x: number;
+  z: number;
+  category?: string;
+}
+
+export interface MeetupTask {
+  id: string;
+  friendName: string;
+  destinationName: string;
+  x: number;
+  z: number;
+  phase: 'going_to_friend' | 'dropping_off' | 'done';
+  message: string;
+}
+
+export interface VideoScreenHudState {
+  id: string;
+  locationName: string;
+  channelTitle: string;
+  tamilTitle: string;
+  playing: boolean;
+  distanceM: number;
+}
+
 export interface NpcInteractionState {
   profile: NpcProfile;
   friendship: number; // 0..100
   relationLabel: 'New' | 'Acquaintance' | 'Friend' | 'Partner';
+  scheduleLabel: string;
   lastReply: string | null;
   tamilLine?: string | null;
   memoryNote?: string | null;
   choices: NpcDialogueChoice[];
   negotiatedPrice?: number | null;
+  contactSaved?: boolean;
+  speechStatus?: string | null;
 }
 
 export interface ExploreSiteDef {
   id: string;
   name: string;
   tamilName: string;
-  kind: 'temple' | 'market';
+  kind: 'temple' | 'market' | 'marriage_hall';
   entranceX: number;
   entranceZ: number;
   entranceRadius: number;
@@ -130,11 +243,13 @@ export interface ExploreSiteDef {
 
 export interface PoliceState {
   wanted: boolean;
+  wantedLevel: number; // 0..3
   reason: string | null;
   speedLimitKmh: number;
   fineAmount: number;
   alertTimer: number;
   totalFines: number;
+  radioMessage: string | null;
 }
 
 export interface VehicleCustomization {
@@ -164,6 +279,7 @@ export interface SaveData {
   timeOfDay: number; // 0..24
   weather: WeatherMode;
   muted: boolean;
+  soundVolume: number; // 0..1
   showTouchControls: boolean;
   cameraDistance: number; // 0.75..1.65
   // Indian Open World progress
@@ -174,6 +290,20 @@ export interface SaveData {
   permitClaimed: boolean;
   socialNetworkCount: number;
   investigationsSolved: number;
+  // AMPERE Smartphone & Life Sim persistence
+  language: AppLanguage;
+  voiceEnabled: boolean;
+  notificationsEnabled: boolean;
+  phoneTheme: PhoneThemeId;
+  shoppingList: ShoppingItem[];
+  phoneMessages: PhoneMessage[];
+  savedContacts: SavedContactEntry[];
+  recentDestinations: GpsWaypoint[];
+  ownedHomes: string[];
+  hotelBooking: HotelBooking | null;
+  restaurantOrders: RestaurantOrder[];
+  activeWaypoint: GpsWaypoint | null;
+  eventTheme: EventThemeId;
 }
 
 export interface ColliderBox {
@@ -242,7 +372,23 @@ export interface MissionDef {
 export interface MapMarker {
   x: number;
   z: number;
-  kind: 'landmark' | 'pad' | 'fuel' | 'checkpoint' | 'business' | 'temple' | 'beach' | 'hill' | 'police' | 'market';
+  kind:
+    | 'landmark'
+    | 'pad'
+    | 'fuel'
+    | 'checkpoint'
+    | 'business'
+    | 'temple'
+    | 'beach'
+    | 'hill'
+    | 'police'
+    | 'market'
+    | 'marriage_hall'
+    | 'bus'
+    | 'rail'
+    | 'event'
+    | 'ambulance'
+    | 'house';
   discovered?: boolean;
   label?: string;
 }
@@ -306,6 +452,7 @@ export interface HudSnapshot {
   effectsEnabled: boolean;
   autoCycleTime: boolean;
   muted: boolean;
+  soundVolume: number;
   showTouchControls: boolean;
   discoveredLandmarks: string[];
   bestTimes: Record<string, number>;
@@ -325,12 +472,33 @@ export interface HudSnapshot {
   socialNetworkCount: number;
   visitedBusinessCount: number;
   investigationsSolved: number;
-  // Walking / Temple & Market exploration state
+  // Walking / Temple, Market & Marriage Hall exploration state
   isWalking: boolean;
   nearExploreSite: ExploreSiteDef | null;
   activeExploreSite: ExploreSiteDef | null;
   nearBell: boolean;
   nearSanctum: boolean;
+  // AMPERE Smartphone, Tamil Voice, Social, Video & Public Events
+  language: AppLanguage;
+  voiceEnabled: boolean;
+  notificationsEnabled: boolean;
+  phoneTheme: PhoneThemeId;
+  shoppingList: ShoppingItem[];
+  phoneMessages: PhoneMessage[];
+  unreadMessages: number;
+  savedContacts: SavedContactEntry[];
+  recentDestinations: GpsWaypoint[];
+  ownedHomes: string[];
+  hotelBooking: HotelBooking | null;
+  restaurantOrders: RestaurantOrder[];
+  activeCall: ActiveCallState | null;
+  activeWaypoint: GpsWaypoint | null;
+  waypointDistM: number | null;
+  activeMeetup: MeetupTask | null;
+  nearVideoScreen: VideoScreenHudState | null;
+  nearEventGround: boolean;
+  eventTheme: EventThemeId;
+  friendships: Record<string, number>;
 }
 
 export interface ControlState {

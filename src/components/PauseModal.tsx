@@ -70,11 +70,11 @@ export function PauseModal({
         <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-4">
           <div>
             <h2 className="font-display text-2xl font-semibold text-white tracking-wide">
-              Paused
+              AMPERE · Paused
             </h2>
             <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
               {hud.credits} CR · Fuel {Math.round(hud.fuelL)}L · {hud.discoveredCount}/{hud.totalLandmarks} Landmarks ·{' '}
-              {hud.friendsCount} Friends · {hud.visitedBusinessCount}/8 Places
+              {hud.friendsCount} Friends · {hud.language === 'ta' ? 'தமிழ்' : 'EN'}
               {hud.police.totalFines > 0 ? ` · Fine ${hud.police.totalFines} CR` : ''}
             </p>
           </div>

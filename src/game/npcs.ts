@@ -101,7 +101,7 @@ const NPC_SEED_LIST: Array<{
   { id: 'lakshmi_bank', name: 'Lakshmi', role: 'businessman', roleLabel: 'Branch Manager', district: 'South Financial Row', x: -60, z: 314, radius: 4, routine: 'work', greeting: 'Good day! State Horizon Bank rewards eco EV pilots.', tip: 'Claim your savings dividend at our banking counter.' },
   { id: 'dr_anitha', name: 'Dr. Anitha', role: 'doctor', roleLabel: 'Chief Physician', district: 'Apollo Care Hospital', x: -282, z: 60, radius: 5, routine: 'work', greeting: 'Drive safely! Emergency ambulances operate 24/7 here.', tip: 'You can always pull in here for a quick safety repair.' },
   { id: 'rohan_tech', name: 'Rohan Kumar', role: 'businessman', roleLabel: 'Startup Founder', district: 'Kaveri Tech Park', x: 180, z: -162, radius: 9, routine: 'walk', greeting: 'Love your Aether S9! Pitch your flying EV idea inside.', tip: 'Networking at Tech Park pays credits and unlocks contacts.' },
-  { id: 'divya_student', name: 'Divya', role: 'student', roleLabel: 'Engineering Student', district: 'Kaveri Tech Park', x: 192, z: -160, radius: 8, routine: 'walk', greeting: 'We are building drone delivery controllers at campus!', tip: 'Try flying over Skyline Spire for great aerial views.' },
+  { id: 'divya_student', name: 'Divya', role: 'student', roleLabel: 'Engineering Student', district: 'Kaveri Tech Park', x: 192, z: -160, radius: 8, routine: 'walk', greeting: 'We are building drone delivery controllers at campus!', tip: 'Try flying over AMPERE Spire for great aerial views.' },
   { id: 'collector_rajan', name: 'Rajan IAS', role: 'police', roleLabel: 'Civic Officer', district: 'TN Secretariat', x: 280, z: -60, radius: 7, routine: 'walk', greeting: 'Welcome to the Administrative District. Safe travels!', tip: 'Claim your Heritage Air Permit and clear any fines here.' },
   { id: 'insp_murugan', name: 'Insp. Murugan', role: 'police', roleLabel: 'Patrol Inspector', district: 'TN Secretariat', x: 274, z: -48, radius: 9, routine: 'walk', greeting: 'We need honest pilots for the Civic Investigation route.', tip: 'Select Civic Patrol Investigation from the Pause menu.' },
   // Construction Site
@@ -158,6 +158,16 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
   const armGeo = new THREE.BoxGeometry(0.13, 0.54, 0.13);
   armGeo.translate(0, -0.24, 0);
   const hatGeo = new THREE.CylinderGeometry(0.2, 0.22, 0.14, 8);
+  const npcShadowGeo = new THREE.CircleGeometry(0.46, 12);
+  const npcShadowMat = new THREE.MeshBasicMaterial({
+    color: 0x05070b,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x161413, roughness: 0.92 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x3b2f26, roughness: 0.88 });
@@ -315,6 +325,11 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
       cr.position.set(0, -0.42, 0.16);
       rightArm.add(cr);
     }
+
+    const shadowDisc = new THREE.Mesh(npcShadowGeo, npcShadowMat);
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = 0.025;
+    root.add(shadowDisc);
 
     const baseY = yOverride ?? city.getGroundHeight(bx, bz, 4);
     root.position.set(bx, baseY, bz);
@@ -493,6 +508,8 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
       legGeo.dispose();
       armGeo.dispose();
       hatGeo.dispose();
+      npcShadowGeo.dispose();
+      npcShadowMat.dispose();
       disposableMats.forEach((m) => m.dispose());
       scene.remove(group);
     },

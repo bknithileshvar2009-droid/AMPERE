@@ -4,7 +4,8 @@ import { buildIndiaWorld, IndiaWorldExpansion } from './indiaWorld';
 import { buildIndianMarkets, IndianMarketsWorld } from './markets';
 import { buildExplorableTemples, TempleComplexes } from './temples';
 import { TextureLibrary } from './textures';
-import { BusinessDef, ColliderBox, ExploreSiteDef, FuelStationDef, LandingPad, LandmarkDef, TunnelVolume } from './types';
+import { BusinessDef, ColliderBox, EventThemeId, ExploreSiteDef, FuelStationDef, LandingPad, LandmarkDef, TunnelVolume, VideoScreenHudState } from './types';
+import { buildWorldEvents, WorldEventsExpansion } from './worldEvents';
 
 export const ROAD_COORDS = [-360, -240, -120, 0, 120, 240, 360];
 export const ROAD_WIDTH = 22;
@@ -38,7 +39,13 @@ export interface CityWorld {
     ix: number,
     iz: number
   ) => { nsGreen: boolean; nsYellow: boolean; ewGreen: boolean; ewYellow: boolean };
-  update: (dt: number, time: number, nightFactor: number, wetFactor: number) => void;
+  setEventTheme: (theme: EventThemeId) => void;
+  toggleVideoScreenPlayback: (screenId: string) => boolean;
+  cycleVideoScreenChannel: (screenId: string) => void;
+  getNearestVideoScreen: (playerPos: THREE.Vector3) => VideoScreenHudState | null;
+  isNearEventGround: (playerPos: THREE.Vector3) => boolean;
+  isNearMarriageHall: (playerPos: THREE.Vector3) => boolean;
+  update: (dt: number, time: number, nightFactor: number, wetFactor: number, playerPos?: THREE.Vector3) => void;
   setDetailLevel: (showFineDetails: boolean) => void;
   dispose: () => void;
 }
@@ -81,7 +88,7 @@ export function buildCity(
   const rand = mulberry32(2026);
 
   const landmarks: LandmarkDef[] = [
-    { id: 'central_spire', name: 'Skyline Spire', x: -60, y: 120, z: -60, radius: 48 },
+    { id: 'central_spire', name: 'AMPERE Spire', x: -60, y: 120, z: -60, radius: 48 },
     { id: 'grand_bridge', name: 'Grand Arch Bridge', x: 180, y: 12, z: 0, radius: 42 },
     { id: 'central_park', name: 'Emerald Park', x: -180, y: 6, z: 0, radius: 52 },
     { id: 'north_tunnel', name: 'Northgate Tunnel', x: 0, y: 6, z: -300, radius: 36 },
@@ -1280,7 +1287,19 @@ export function buildCity(
     group.add(trunkInst, branchLInst, branchRInst, canopyInst1, canopyInst2, canopyInst3);
   }
 
-  // 8. Instanced Streetlamps
+  // 8. Instanced Streetlamps + Warm Night Light Pools (single draw call)
+  const lampPoolMat = new THREE.MeshBasicMaterial({
+    color: 0xffc978,
+    map: textures.glowDiscMap,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  let lampPoolInst: THREE.InstancedMesh | null = null;
   if (streetLampPositions.length > 0) {
     const poleGeo = new THREE.CylinderGeometry(0.12, 0.18, 7.2, 6);
     poleGeo.translate(0, 3.6, 0);
@@ -1290,6 +1309,10 @@ export function buildCity(
     bulbGeo.translate(0.7, 7.2, 0);
     const bulbInst = new THREE.InstancedMesh(bulbGeo, lampGlowMat, streetLampPositions.length);
 
+    const poolGeo = new THREE.PlaneGeometry(11.5, 11.5);
+    poolGeo.rotateX(-Math.PI / 2);
+    lampPoolInst = new THREE.InstancedMesh(poolGeo, lampPoolMat, streetLampPositions.length);
+
     const dummy = new THREE.Object3D();
     streetLampPositions.forEach((lp, i) => {
       dummy.position.set(lp.x, 0.18, lp.z);
@@ -1298,12 +1321,18 @@ export function buildCity(
       dummy.updateMatrix();
       poleInst.setMatrixAt(i, dummy.matrix);
       bulbInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(lp.x + Math.cos(lp.rotY) * 1.4, 0.11, lp.z - Math.sin(lp.rotY) * 1.4);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      lampPoolInst!.setMatrixAt(i, dummy.matrix);
     });
     poleInst.instanceMatrix.needsUpdate = true;
     bulbInst.instanceMatrix.needsUpdate = true;
+    lampPoolInst.instanceMatrix.needsUpdate = true;
     poleInst.computeBoundingSphere();
     bulbInst.computeBoundingSphere();
-    group.add(poleInst, bulbInst);
+    lampPoolInst.computeBoundingSphere();
+    group.add(poleInst, bulbInst, lampPoolInst);
   }
 
   // 9. Red Aviation Warning Beacons
@@ -1390,10 +1419,16 @@ export function buildCity(
   const markets: IndianMarketsWorld = buildIndianMarkets(scene, textures, isSoftwareGl);
   colliders.push(...markets.colliders);
 
+  // 14. Build AMPERE Posters, Banners, Marriage Hall, Video Screens, Bus/Rail Stations, Checkpoint & Ambulance Scene
+  const worldEvents: WorldEventsExpansion = buildWorldEvents(scene, textures, isSoftwareGl);
+  colliders.push(...worldEvents.colliders);
+
   const exploreSites: ExploreSiteDef[] = [
     ...temples.exploreSites,
     ...markets.exploreSites,
+    ...worldEvents.exploreSites,
   ];
+  const _defaultOrigin = new THREE.Vector3();
 
   const getTrafficLightPhase = (ix: number, iz: number) => {
     const hash = Math.abs(Math.round((ix + iz) * 0.05)) * 3.1;
@@ -1406,6 +1441,11 @@ export function buildCity(
   };
 
   const getGroundHeight = (x: number, z: number, currentY: number): number => {
+    const weY = worldEvents.getGroundHeight(x, z);
+    if (weY !== null) {
+      return weY;
+    }
+
     // Check Indian Open World expansion decks (Pamban Bridge, Sabarimala Ghat, Island, Temples)
     const expY = indiaWorld.getGroundHeight(x, z, currentY);
     if (expY !== null) {
@@ -1485,7 +1525,7 @@ export function buildCity(
     return 0.06;
   };
 
-  const update = (dt: number, time: number, nightFactor: number, wetFactor: number) => {
+  const update = (dt: number, time: number, nightFactor: number, wetFactor: number, playerPos?: THREE.Vector3) => {
     signalClock += dt;
 
     textures.waterBumpMap.offset.x = time * 0.028;
@@ -1501,9 +1541,11 @@ export function buildCity(
     roadMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.48, wetFactor);
     crosswalkMat.roughness = THREE.MathUtils.lerp(0.84, 0.18, wetFactor);
 
-    stationSignMat.emissiveIntensity = 0.4 + nightFactor * 0.85;
+    stationSignMat.emissiveIntensity = 0.42 + nightFactor * 1.1;
     lampGlowMat.color.setHex(nightFactor > 0.25 ? 0xffe4ad : 0xcbd5e1);
-    crownAccentMat.emissiveIntensity = 0.65 + nightFactor * 1.55;
+    lampPoolMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.12) * 0.48, 0, 0.42) * (1 + wetFactor * 0.28);
+    if (lampPoolInst) lampPoolInst.visible = nightFactor > 0.14;
+    crownAccentMat.emissiveIntensity = 0.7 + nightFactor * 1.85;
 
     const blink = Math.sin(time * 2.8) > 0.35;
     beaconMat.color.setHex(blink ? 0xff2a3a : 0x450a0a);
@@ -1521,6 +1563,7 @@ export function buildCity(
     streetDistrict.update(time, nightFactor);
     temples.update(dt, time, nightFactor);
     markets.update(time, nightFactor);
+    worldEvents.update(dt, time, nightFactor, playerPos ?? _defaultOrigin);
   };
 
   return {
@@ -1539,11 +1582,18 @@ export function buildCity(
     getDistrictName: indiaWorld.getDistrictName,
     getSpeedLimitKmh: indiaWorld.getSpeedLimitKmh,
     getTrafficLightPhase,
+    setEventTheme: worldEvents.setEventTheme,
+    toggleVideoScreenPlayback: worldEvents.toggleVideoScreenPlayback,
+    cycleVideoScreenChannel: worldEvents.cycleVideoScreenChannel,
+    getNearestVideoScreen: worldEvents.getNearestVideoScreen,
+    isNearEventGround: worldEvents.isNearEventGround,
+    isNearMarriageHall: worldEvents.isNearMarriageHall,
     update,
     setDetailLevel: (showFineDetails: boolean) => {
       fineDetailGroup.visible = showFineDetails;
     },
     dispose: () => {
+      worldEvents.dispose();
       markets.dispose();
       temples.dispose();
       streetDistrict.dispose();
@@ -1586,6 +1636,7 @@ export function buildCity(
       waterMaterial.dispose();
       crownAccentMat.dispose();
       lampGlowMat.dispose();
+      lampPoolMat.dispose();
       warmStoreGlowMat.dispose();
       beaconMat.dispose();
       scene.remove(group);

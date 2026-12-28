@@ -93,21 +93,29 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
         vec3 col = mix(bottomColor, topColor, pow(h, 0.58));
 
         float sDot = max(dot(dir, normalize(sunDir)), 0.0);
-        float sunVis = (1.0 - nightFactor * 0.72) * (1.0 - cloudCover * 0.65);
-        float halo = pow(sDot, 12.0) * sunVis;
-        float disc = smoothstep(0.9985, 0.9996, sDot) * (1.0 - cloudCover * 0.85) * (1.0 - nightFactor * 0.45);
-        col += sunColor * (halo * 0.36 + disc * 1.5);
+        float sunVis = (1.0 - nightFactor * 0.78) * (1.0 - cloudCover * 0.65);
+        float horizonGlow = pow(1.0 - h, 4.0) * pow(sDot, 2.2) * (1.0 - nightFactor * 0.85);
+        float halo = pow(sDot, 10.0) * sunVis;
+        float disc = smoothstep(0.9985, 0.9996, sDot) * (1.0 - cloudCover * 0.85) * (1.0 - nightFactor * 0.65);
+        col += sunColor * (halo * 0.42 + disc * 1.65 + horizonGlow * 0.48);
 
-        // Soft drifting procedural cloud deck
+        // Subtle crisp moon disc & atmospheric halo at night
+        vec3 moonDir = normalize(vec3(-sunDir.x, max(0.32, abs(sunDir.y) + 0.2), -sunDir.z));
+        float mDot = max(dot(dir, moonDir), 0.0);
+        float moonHalo = pow(mDot, 28.0) * nightFactor * (1.0 - cloudCover * 0.7);
+        float moonDisc = smoothstep(0.9988, 0.9994, mDot) * nightFactor * (1.0 - cloudCover * 0.82);
+        col += vec3(0.76, 0.86, 1.0) * (moonHalo * 0.35 + moonDisc * 1.25);
+
+        // Soft drifting procedural cloud deck with golden-hour rim lighting
         if (dir.y > 0.03) {
           vec2 uv = dir.xz / (dir.y + 0.18) * 1.6 + vec2(time * 0.012, time * 0.005);
           float n = fbm(uv);
-          float threshold = mix(0.68, 0.28, cloudCover);
+          float threshold = mix(0.66, 0.28, cloudCover);
           float alpha = smoothstep(threshold, threshold + 0.28, n) * smoothstep(0.03, 0.22, dir.y);
-          vec3 cloudLight = mix(vec3(0.94, 0.96, 1.0), vec3(0.14, 0.17, 0.24), nightFactor);
-          cloudLight = mix(cloudLight, sunColor * 0.95, halo * 0.6);
-          cloudLight = mix(cloudLight, vec3(0.44, 0.48, 0.56) * (1.0 - nightFactor * 0.65), cloudCover * 0.62);
-          col = mix(col, cloudLight, alpha * (0.45 + cloudCover * 0.45));
+          vec3 cloudLight = mix(vec3(0.96, 0.97, 1.0), vec3(0.11, 0.15, 0.23), nightFactor);
+          cloudLight = mix(cloudLight, sunColor * 1.12, pow(sDot, 4.0) * 0.72 * (1.0 - nightFactor));
+          cloudLight = mix(cloudLight, vec3(0.42, 0.47, 0.56) * (1.0 - nightFactor * 0.65), cloudCover * 0.6);
+          col = mix(col, cloudLight, alpha * (0.48 + cloudCover * 0.44));
         }
 
         gl_FragColor = vec4(col, 1.0);
@@ -158,6 +166,7 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
   sunLight.shadow.camera.bottom = -d;
   sunLight.shadow.bias = -0.0005;
   sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.radius = 2.6;
   scene.add(sunLight);
   scene.add(sunLight.target);
 

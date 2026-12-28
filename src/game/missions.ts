@@ -26,14 +26,14 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
   spire: {
     id: 'spire',
-    name: 'Skyline Spire Run',
+    name: 'AMPERE Spire Run',
     subtitle: 'Take off and weave through high-altitude sky rings',
     rewardCredits: 420,
     checkpoints: [
       { x: 0, y: 24, z: -80, radius: 13, kind: 'flight', label: 'Ascent Gate' },
       { x: -60, y: 58, z: -120, radius: 13, kind: 'flight', label: 'Tower Corridor' },
       { x: -120, y: 92, z: -60, radius: 14, kind: 'flight', label: 'West Spire Pass' },
-      { x: -60, y: 128, z: 0, radius: 14, kind: 'flight', label: 'Skyline Crown Approach' },
+      { x: -60, y: 128, z: 0, radius: 14, kind: 'flight', label: 'AMPERE Crown Approach' },
       { x: 60, y: 78, z: -60, radius: 14, kind: 'flight', label: 'East Glide' },
       { x: 180, y: 34, z: 0, radius: 15, kind: 'flight', label: 'Arch Bridge Flyover' },
       { x: 180, y: 2.5, z: 180, radius: 16, kind: 'land', label: 'Bayview Landing' },
@@ -88,6 +88,29 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
       { x: 278, y: 2.4, z: -60, radius: 16, kind: 'drive', label: 'File Report · Insp. Murugan' },
     ],
   },
+  emergency_rescue: {
+    id: 'emergency_rescue',
+    name: '108 Ambulance Escort',
+    subtitle: 'Clear a safe route from the road incident to Apollo Care Hospital',
+    rewardCredits: 460,
+    checkpoints: [
+      { x: -240, y: 2.4, z: 22, radius: 14, kind: 'drive', label: 'Check Road Incident' },
+      { x: -278, y: 2.4, z: 60, radius: 16, kind: 'drive', label: 'Apollo Care Emergency Bay' },
+      { x: -240, y: 2.4, z: 195, radius: 14, kind: 'drive', label: 'Report to Traffic Checkpoint' },
+    ],
+  },
+  event_evacuation: {
+    id: 'event_evacuation',
+    name: 'Public Event Safety Route',
+    subtitle: 'Guide fictional rally crowds safely toward Bus & Railway Stations',
+    rewardCredits: 490,
+    checkpoints: [
+      { x: 0, y: 2.4, z: 452, radius: 16, kind: 'drive', label: 'Public Event Stage (Fictional)' },
+      { x: -170, y: 2.4, z: 448, radius: 16, kind: 'drive', label: 'Guide to Bus Station' },
+      { x: 185, y: 2.4, z: 448, radius: 16, kind: 'drive', label: 'Guide to Railway Station' },
+      { x: -305, y: 2.4, z: 442, radius: 16, kind: 'drive', label: 'Check Kalyana Mandapam' },
+    ],
+  },
 };
 
 export const MISSION_ORDER: MissionId[] = [
@@ -98,6 +121,8 @@ export const MISSION_ORDER: MissionId[] = [
   'pilgrimage',
   'film_shoot',
   'investigation',
+  'emergency_rescue',
+  'event_evacuation',
 ];
 
 export interface CheckpointVisual {
