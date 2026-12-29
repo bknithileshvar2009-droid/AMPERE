@@ -5,6 +5,7 @@ import {
   Briefcase,
   Building2,
   Camera,
+  Car,
   Cloud,
   CloudRain,
   DoorOpen,
@@ -13,20 +14,26 @@ import {
   Hand,
   Heart,
   Maximize2,
+  Megaphone,
   MessageCircle,
   Minimize2,
+  Palette,
   Pause,
   PlaneLanding,
   PlaneTakeoff,
   Play,
   Power,
+  Radio,
   Repeat,
   RotateCcw,
   RotateCw,
   ShieldAlert,
+  ShoppingBag,
   Smartphone,
+  Sparkles,
   Sun,
   Tv,
+  Users,
   Volume2,
   VolumeX,
   Wrench,
@@ -37,12 +44,19 @@ import { GaragePanel } from './components/GaragePanel';
 import { JobsModal } from './components/JobsModal';
 import { MiniMap } from './components/MiniMap';
 import { PauseModal } from './components/PauseModal';
+import {
+  loadSavedPlayerProfile,
+  PlayerIdentityModal,
+  PlayerIdentityProfile,
+} from './components/PlayerIdentityModal';
+import { PromoReelPlayer } from './components/PromoReelPlayer';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SmartphoneModal } from './components/SmartphoneModal';
 import { SpeedCluster } from './components/SpeedCluster';
 import { TouchControls } from './components/TouchControls';
 import { SkylineEngine } from './game/engine';
 import { formatInr } from './game/lifeSimData';
+import { AMPERE_LOGO_URL } from './game/promoReel';
 import { EventThemeId, HudSnapshot, MapMarker } from './game/types';
 
 export default function App() {
@@ -53,6 +67,12 @@ export default function App() {
   const [showPhone, setShowPhone] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mapZoomMode, setMapZoomMode] = useState<'street' | 'district'>('district');
+  const [playerProfile, setPlayerProfile] = useState<PlayerIdentityProfile | null>(() =>
+    loadSavedPlayerProfile()
+  );
+  const [showIdentityModal, setShowIdentityModal] = useState<boolean>(
+    () => !loadSavedPlayerProfile()
+  );
 
   const toggleMapZoom = () => setMapZoomMode((m) => (m === 'district' ? 'street' : 'district'));
 
@@ -96,6 +116,10 @@ export default function App() {
     engine.setMapToggleHandler(() =>
       setMapZoomMode((m) => (m === 'district' ? 'street' : 'district'))
     );
+    const savedProfile = loadSavedPlayerProfile();
+    if (savedProfile) {
+      engine.setPlayerIdentity(savedProfile);
+    }
     engineRef.current = engine;
 
     return () => {
@@ -153,34 +177,19 @@ export default function App() {
       {/* 1. Cinematic Loading Screen */}
       {phase === 'loading' && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070a10] px-6">
-          <svg
-            viewBox="0 0 360 68"
-            className="w-[260px] sm:w-[320px] mb-3"
-            aria-label="AMPERE"
-          >
-            <g fill="none" stroke="currentColor" strokeWidth="1.8" className="text-amber-400">
-              <polygon points="30,10 16,36 28,36 22,54 44,28 32,28" />
-              <line x1="10" y1="54" x2="350" y2="54" strokeOpacity="0.3" stroke="currentColor" />
-            </g>
-            <text
-              x="58"
-              y="44"
-              fill="#f8fafc"
-              fontFamily="Oxanium, sans-serif"
-              fontSize="40"
-              fontWeight="700"
-              letterSpacing="7"
-            >
-              AMPERE
-            </text>
-          </svg>
-          <p className="text-xs tracking-[0.28em] uppercase text-amber-300/85 mb-7">
+          <img
+            src={AMPERE_LOGO_URL}
+            alt="AMPERE"
+            referrerPolicy="no-referrer"
+            className="w-[180px] sm:w-[224px] aspect-square object-contain rounded-2xl mb-3 drop-shadow-[0_0_28px_rgba(6,182,212,0.3)]"
+          />
+          <p className="text-xs tracking-[0.28em] uppercase text-amber-300/85 mb-6">
             Indian Open World
           </p>
 
           <div className="w-64 h-1 rounded-full bg-white/10 overflow-hidden">
             <div
-              className="h-full bg-amber-400 transition-all duration-200"
+              className="h-full bg-cyan-400 transition-all duration-200"
               style={{ width: `${hud?.loadingProgress ?? 8}%` }}
             />
           </div>
@@ -192,78 +201,86 @@ export default function App() {
 
       {/* 2. Title Screen */}
       {phase === 'title' && hud && (
-        <div className="landscape-hud-root pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10">
+        <div className="landscape-hud-root pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-9">
           <div
             className="pointer-events-none fixed inset-0 -z-10"
             style={{
               background:
-                'linear-gradient(180deg, rgba(6,10,18,0.58) 0%, rgba(6,10,18,0.08) 42%, rgba(6,10,18,0.68) 100%)',
+                'linear-gradient(180deg, rgba(6,10,18,0.62) 0%, rgba(6,10,18,0.1) 42%, rgba(6,10,18,0.72) 100%)',
             }}
           />
 
-          <div className="flex items-start justify-between">
-            <div>
-              <svg
-                viewBox="0 0 380 76"
-                className="w-[240px] sm:w-[340px]"
-                aria-label="AMPERE"
-              >
-                <g fill="none" stroke="#f59e0b" strokeWidth="2.2">
-                  <polygon points="30,8 12,40 26,40 20,60 46,28 32,28" />
-                  <line x1="4" y1="60" x2="372" y2="60" stroke="rgba(226,232,240,0.35)" strokeWidth="1.2" />
-                </g>
-                <text
-                  x="58"
-                  y="49"
-                  fill="#ffffff"
-                  fontFamily="Oxanium, sans-serif"
-                  fontSize="45"
-                  fontWeight="700"
-                  letterSpacing="8"
-                >
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <img
+                src={AMPERE_LOGO_URL}
+                alt="AMPERE Official Logo"
+                referrerPolicy="no-referrer"
+                className="w-[104px] sm:w-[152px] aspect-square object-contain rounded-2xl border border-cyan-400/25 bg-[#070a10]/85 p-1.5 shadow-[0_0_24px_rgba(6,182,212,0.22)] shrink-0"
+              />
+              <div>
+                <div className="font-display text-2xl sm:text-3xl font-bold tracking-[0.16em] text-white">
                   AMPERE
-                </text>
-              </svg>
-              <div className="text-xs sm:text-sm tracking-[0.26em] uppercase text-amber-200/90 mt-1 pl-1">
-                Indian Living Open World
+                </div>
+                <div className="text-xs sm:text-sm tracking-[0.22em] uppercase text-cyan-200/90 mt-1">
+                  Indian Living Open World
+                </div>
               </div>
             </div>
 
-            <div className="text-right text-xs text-slate-200/85 hidden sm:block tabular-nums">
-              <div>Aether S9 Electric · 16:9 Landscape</div>
-              <div className="text-slate-300 mt-0.5">
+            <div className="text-right text-xs text-slate-200/85 flex flex-col items-end gap-1.5 tabular-nums shrink-0">
+              <div className="hidden sm:block">{hud.activeVehicle.name} · 16:9 Landscape</div>
+              <div className="text-slate-300 hidden sm:block">
                 {Math.round(hud.fuelL)}L Fuel · {formatInr(hud.credits)}
               </div>
+              <button
+                type="button"
+                onClick={() => setShowIdentityModal(true)}
+                className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full border border-cyan-400/40 bg-[#081220]/80 hover:bg-cyan-500/20 text-[11px] text-cyan-100 cursor-pointer transition-colors"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span>{playerProfile?.name ?? 'Set Driver'}</span>
+                <span className="font-mono text-amber-300 font-bold">
+                  {playerProfile?.numberPlate ?? 'TN 45 BK 2026'}
+                </span>
+                {hud.onlinePlayersCount > 0 && (
+                  <span className="text-emerald-300">· {hud.onlinePlayersCount} Online</span>
+                )}
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-col items-start gap-4">
-            <div className="pointer-events-auto flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleStartPlay}
-                className="flex items-center gap-2.5 px-8 py-3.5 rounded-xl bg-amber-400 text-slate-950 font-display text-base font-bold tracking-widest hover:bg-amber-300 active:scale-[0.98] transition-all whitespace-nowrap cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>PLAY</span>
-              </button>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="flex flex-col items-start gap-3">
+              <div className="pointer-events-auto flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleStartPlay}
+                  className="flex items-center gap-2.5 px-8 py-3.5 rounded-xl bg-amber-400 text-slate-950 font-display text-base font-bold tracking-widest hover:bg-amber-300 active:scale-[0.98] transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>PLAY</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => engineRef.current?.openGarage()}
-                className="flex items-center gap-2 px-5 py-3.5 rounded-xl border border-white/25 text-white font-medium text-sm hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
-                style={{ backgroundColor: 'rgba(10, 15, 25, 0.72)' }}
-              >
-                <Wrench className="w-4 h-4 text-sky-300" />
-                <span>Garage</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.openGarage()}
+                  className="flex items-center gap-2 px-5 py-3.5 rounded-xl border border-white/25 text-white font-medium text-sm hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+                  style={{ backgroundColor: 'rgba(10, 15, 25, 0.72)' }}
+                >
+                  <Wrench className="w-4 h-4 text-sky-300" />
+                  <span>Garage</span>
+                </button>
 
-              <PWAInstallButton variant="title" />
+                <PWAInstallButton variant="title" />
+              </div>
+
+              <p className="text-xs text-slate-300/85 tracking-wide">
+                WASD Drive/Walk · H Horn · V Enter/Exit · B Bell · Space Lift · Shift Boost · E Interact · C Cam · U Phone
+              </p>
             </div>
 
-            <p className="text-xs text-slate-300/85 tracking-wide">
-              WASD Drive/Walk · H Horn · V Enter/Exit · B Bell · Space Lift · Shift Boost · E Interact · C Cam · U Phone
-            </p>
+            <PromoReelPlayer />
           </div>
         </div>
       )}
@@ -271,11 +288,11 @@ export default function App() {
       {/* 3. Active In-Game HUD */}
       {phase === 'playing' && hud && (
         <div className="landscape-hud-root">
-          <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-5">
+          <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-5">
             {/* Top perimeter strip */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="flex flex-col items-center gap-1.5">
+            <div className="hud-top-strip flex items-start justify-between gap-2 sm:gap-3">
+              <div className="flex items-start gap-2 sm:gap-3 shrink-0">
+                <div className="flex flex-col items-center gap-1">
                   <MiniMap
                     playerX={hud.playerX}
                     playerZ={hud.playerZ}
@@ -286,23 +303,24 @@ export default function App() {
                     waypointX={hud.activeWaypoint?.x ?? null}
                     waypointZ={hud.activeWaypoint?.z ?? null}
                     blockedZones={hud.blockedZones}
+                    protestAlert={hud.protestAlert}
                     onDropWaypoint={(x, z) => engineRef.current?.dropCustomWaypoint(x, z)}
                     onClearWaypoint={() => engineRef.current?.clearGpsWaypoint()}
-                    size={hud.showTouchControls ? 104 : 130}
+                    size={hud.showTouchControls ? 88 : 124}
                     zoomMode={mapZoomMode}
                     onToggleZoom={toggleMapZoom}
                   />
                   <div
-                    className="px-2.5 py-0.5 rounded-lg border border-white/10 text-[10px] font-medium text-slate-200 whitespace-nowrap"
-                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.8)' }}
+                    className="px-2 py-0.5 rounded-full border border-white/15 text-[9px] sm:text-[10px] font-medium text-slate-200 whitespace-nowrap max-w-[140px] sm:max-w-none truncate"
+                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.72)' }}
                   >
                     {hud.districtName} · {hud.police.speedLimitKmh} km/h
                   </div>
                   <div
-                    className="flex flex-col gap-1 w-full px-2 py-1 rounded-lg border border-white/10 text-[10px] tabular-nums"
-                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.82)' }}
+                    className="flex flex-col gap-1 w-full px-2 py-1 rounded-xl border border-white/15 text-[9px] sm:text-[10px] tabular-nums"
+                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.74)' }}
                   >
-                    <div className="flex items-center justify-between font-semibold text-amber-300">
+                    <div className="flex items-center justify-between gap-1 font-semibold text-amber-300">
                       <span>{formatInr(hud.credits)}</span>
                       <span className="text-slate-400">
                         Yr {hud.yearCount} · {Math.floor(hud.timeOfDay).toString().padStart(2, '0')}:
@@ -321,11 +339,11 @@ export default function App() {
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[9px] text-orange-300 w-4">F</span>
+                      <span className="text-[9px] text-orange-300 w-3.5">F</span>
                       <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
                         <div className="h-full bg-orange-400" style={{ width: `${hud.hunger}%` }} />
                       </div>
-                      <span className="text-[9px] text-emerald-300 w-4">S</span>
+                      <span className="text-[9px] text-emerald-300 w-3.5">S</span>
                       <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
                         <div className="h-full bg-emerald-400" style={{ width: `${hud.stamina}%` }} />
                       </div>
@@ -353,8 +371,8 @@ export default function App() {
                 )}
               </div>
 
-              {/* Top-center: Mission status, Low Fuel Warning, Banners */}
-              <div className="flex flex-col items-center gap-1.5 text-center max-w-sm">
+              {/* Top-center: Mission status, Low Fuel Warning, Banners (drops neatly to full row in portrait) */}
+              <div className="hud-center-banners flex flex-col items-center gap-1.5 text-center max-w-sm">
                 {hud.police.wanted && (
                   <div
                     className={`flex flex-col items-center gap-0.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold ${
@@ -404,6 +422,31 @@ export default function App() {
                         </div>
                       </div>
                     )}
+                    {hud.policeChopperActive && (
+                      <div className="mt-0.5 px-2 py-0.5 rounded bg-red-600/45 border border-red-300/60 text-[10px] font-bold tracking-wider text-amber-200 animate-pulse">
+                        5★ SINGAM HELICOPTER IN PURSUIT
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hud.protestAlert && (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-orange-400/75 text-[11px] font-semibold text-orange-100 whitespace-nowrap shadow-lg"
+                    style={{ backgroundColor: 'rgba(66, 28, 6, 0.92)' }}
+                  >
+                    <Megaphone className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                    <span>Public Protest · {hud.protestAlert.locationName} — Traffic Blocked</span>
+                  </div>
+                )}
+
+                {hud.vipEventAlert && (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-amber-400/65 text-[11px] font-semibold text-amber-100 whitespace-nowrap shadow-lg"
+                    style={{ backgroundColor: 'rgba(42, 22, 12, 0.9)' }}
+                  >
+                    <Radio className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{hud.vipEventAlert.label}</span>
                   </div>
                 )}
 
@@ -552,16 +595,30 @@ export default function App() {
               </div>
 
               {/* Top-right: Utility icon actions */}
-              <div className="pointer-events-auto flex items-center gap-1.5">
+              <div className="pointer-events-auto flex flex-wrap justify-end items-center gap-1 sm:gap-1.5 max-w-[44vw] sm:max-w-none shrink-0">
+                <button
+                  type="button"
+                  title="Driver Plate & Live Players"
+                  onClick={() => setShowIdentityModal(true)}
+                  className="glass-pill hidden sm:flex items-center gap-1.5 h-8 sm:h-9 px-2.5 rounded-full border border-emerald-400/45 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-500/20 transition-colors whitespace-nowrap cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 22, 20, 0.66)' }}
+                  aria-label="Edit Driver Plate and View Online Count"
+                >
+                  <Users className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>{hud.onlinePlayersCount} Online</span>
+                  <span className="font-mono text-amber-300 font-bold">
+                    {playerProfile?.numberPlate ?? hud.playerProfile?.numberPlate ?? 'TN 45 BK 2026'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   title="AMPERE Smartphone (U / Tab)"
                   onClick={() => setShowPhone((v) => !v)}
-                  className="relative flex items-center justify-center w-9 h-9 rounded-xl border border-amber-400/55 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(18, 16, 10, 0.85)' }}
+                  className="glass-pill relative flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-amber-400/55 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(18, 16, 10, 0.56)' }}
                   aria-label="Open Smartphone"
                 >
-                  <Smartphone className="w-4 h-4" />
+                  <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   {hud.unreadMessages > 0 && (
                     <span className="absolute -top-1 -right-1 px-1 rounded-full bg-rose-500 text-[9px] font-bold text-white tabular-nums">
                       {hud.unreadMessages}
@@ -572,72 +629,73 @@ export default function App() {
                   type="button"
                   title="Switch Camera (C)"
                   onClick={() => engineRef.current?.toggleCamera()}
-                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  className="glass-pill flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/20 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.54)' }}
                   aria-label="Switch Camera"
                 >
-                  <Camera className="w-4 h-4" />
+                  <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   type="button"
                   title="Cycle Weather"
                   onClick={() => engineRef.current?.cycleWeather()}
-                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  className="glass-pill flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/20 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.54)' }}
                   aria-label="Cycle Weather"
                 >
                   {hud.weather === 'clear' ? (
-                    <Sun className="w-4 h-4 text-amber-300" />
+                    <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
                   ) : hud.weather === 'cloudy' ? (
-                    <Cloud className="w-4 h-4 text-slate-300" />
+                    <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-300" />
                   ) : (
-                    <CloudRain className="w-4 h-4 text-sky-300" />
+                    <CloudRain className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
                   )}
                 </button>
                 <button
                   type="button"
                   title="Mute Audio (M)"
                   onClick={() => engineRef.current?.toggleMute()}
-                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  className="glass-pill flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/20 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.54)' }}
                   aria-label="Toggle Mute"
                 >
                   {hud.muted ? (
-                    <VolumeX className="w-4 h-4 text-slate-400" />
+                    <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400" />
                   ) : (
-                    <Volume2 className="w-4 h-4" />
+                    <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   )}
                 </button>
                 <button
                   type="button"
-                  title="Garage (G)"
+                  title="Garage / Switch Cars (G)"
                   onClick={() => engineRef.current?.openGarage()}
-                  className="hidden sm:flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
-                  aria-label="Open Garage"
+                  className="glass-pill flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full border border-cyan-400/55 text-cyan-100 hover:bg-cyan-500/20 text-[10px] sm:text-xs font-semibold tracking-wider transition-colors whitespace-nowrap cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 18, 28, 0.68)' }}
+                  aria-label="Garage / Cars"
                 >
-                  <Wrench className="w-4 h-4" />
+                  <Wrench className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
+                  <span>GARAGE / CARS</span>
                 </button>
                 <button
                   type="button"
                   title="Toggle Fullscreen"
                   onClick={toggleFullscreen}
-                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  className="glass-pill flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/20 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.54)' }}
                   aria-label="Toggle Fullscreen"
                 >
-                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
                 </button>
                 <PWAInstallButton variant="hud" />
                 <button
                   type="button"
                   title="Pause (Esc)"
                   onClick={() => engineRef.current?.setPhase('paused')}
-                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
-                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  className="glass-pill flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/20 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.54)' }}
                   aria-label="Pause"
                 >
-                  <Pause className="w-4 h-4" />
+                  <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
               </div>
             </div>
@@ -865,7 +923,7 @@ export default function App() {
 
             {/* Center-Bottom Petrol Bunk Station Dispenser Prompt */}
             {hud.nearStationId && (hud.isWalking || hud.speedKmh <= 12) && !hud.openBusiness && !hud.activeNpc && !hud.fuelPanelOpen && (
-              <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-amber-400/60"
+              <div className={`pointer-events-auto mx-auto flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-amber-400/60 ${hud.showTouchControls ? 'hud-touch-safe-margin mb-36 sm:mb-28' : 'mb-4'}`}
                 style={{ backgroundColor: 'rgba(12, 18, 28, 0.94)' }}
               >
                 <Fuel className="w-5 h-5 text-amber-400 shrink-0" />
@@ -941,13 +999,78 @@ export default function App() {
               </div>
             )}
 
+            {/* Interactive Vehicle Showroom Floor Card */}
+            {hud.showroomPrompt && !hud.openBusiness && !hud.activeNpc && !hud.fuelPanelOpen && (
+              <div
+                className={`pointer-events-auto mx-auto w-[min(460px,92vw)] rounded-2xl border border-cyan-400/60 p-3.5 text-left shadow-2xl ${
+                  hud.showTouchControls ? 'hud-touch-safe-margin mb-36 sm:mb-28' : 'mb-4'
+                }`}
+                style={{ backgroundColor: 'rgba(8, 16, 30, 0.94)' }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{hud.showroomPrompt.showroomName}</span>
+                    </div>
+                    <div className="text-sm font-bold text-white mt-0.5">
+                      {hud.showroomPrompt.vehicle.name}
+                    </div>
+                    <div className="text-[11px] text-slate-300 mt-0.5 tabular-nums">
+                      {hud.showroomPrompt.vehicle.brand} · Top {hud.showroomPrompt.vehicle.topSpeedKmh} km/h ·{' '}
+                      <span className="text-amber-300 font-semibold">
+                        {hud.showroomPrompt.owned
+                          ? 'Owned'
+                          : hud.showroomPrompt.vehicle.priceInr > 0
+                          ? formatInr(hud.showroomPrompt.vehicle.priceInr)
+                          : 'Free Unlock'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.performShowroomAction('test_drive')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-400/55 bg-sky-500/20 hover:bg-sky-500/35 text-xs font-semibold text-sky-100 cursor-pointer"
+                  >
+                    <Car className="w-3.5 h-3.5" />
+                    <span>Test Drive (Free)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.performShowroomAction('buy')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>
+                      {hud.showroomPrompt.owned
+                        ? 'Drive Owned'
+                        : hud.showroomPrompt.vehicle.priceInr > 0
+                        ? `Buy ${formatInr(hud.showroomPrompt.vehicle.priceInr)}`
+                        : 'Unlock Free'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.performShowroomAction('respray')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-400/55 bg-emerald-500/20 hover:bg-emerald-500/35 text-xs font-semibold text-emerald-100 cursor-pointer"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>Respray &amp; Clear Wanted</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Compact Explore Temple/Market, Vehicle Enter, Ring Bell, Enter Business, Job & Talk NPC prompts */}
             {!hud.openBusiness &&
               !hud.activeNpc &&
               !hud.fuelPanelOpen &&
+              !hud.showroomPrompt &&
               !(hud.nearStationId && (hud.isWalking || hud.speedKmh <= 12)) &&
               (hud.interactPrompt || hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell || hud.nearPilgrimFacility?.kind === 'bus_pamba' || (hud.nearJobMarker && !hud.activeJob)) && (
-                <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-2">
+                <div className={`pointer-events-auto mx-auto flex flex-wrap items-center justify-center gap-2 ${hud.showTouchControls ? 'hud-touch-safe-margin mb-36 sm:mb-28' : 'mb-4'}`}>
                   {hud.nearPilgrimFacility?.kind === 'bus_pamba' && (
                     <button
                       type="button"
@@ -1073,102 +1196,111 @@ export default function App() {
                 </div>
               )}
 
-            {/* Compact Nearby Video Screen & Fictional Event Controls */}
-            {!hud.openBusiness && !hud.activeNpc && (hud.nearVideoScreen || hud.nearEventGround) && (
-              <div className="pointer-events-auto mx-auto mb-2 flex flex-wrap items-center justify-center gap-2">
-                {hud.nearVideoScreen && (
-                  <div
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-sky-400/45 text-[11px] text-slate-100"
-                    style={{ backgroundColor: 'rgba(8, 16, 28, 0.9)' }}
-                  >
-                    <Tv className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                    <span className="max-w-[160px] truncate">{hud.nearVideoScreen.channelTitle}</span>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.toggleNearestVideoPlayback()}
-                      className="px-2 py-0.5 rounded bg-sky-500/25 border border-sky-400/40 text-[10px] font-semibold cursor-pointer"
-                    >
-                      {hud.nearVideoScreen.playing ? 'Pause' : 'Play'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.cycleNearestVideoChannel()}
-                      className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-semibold cursor-pointer"
-                    >
-                      Next Ch
-                    </button>
-                  </div>
-                )}
-                {hud.nearEventGround && (
-                  <div
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/50 text-[10px] text-amber-100"
-                    style={{ backgroundColor: 'rgba(28, 18, 8, 0.92)' }}
-                  >
-                    <span className="font-semibold text-amber-300 mr-1">FICTIONAL EVENT:</span>
-                    {(['tvk', 'ntk', 'dmk', 'bjp', 'aiadmk'] as EventThemeId[]).map((th) => (
-                      <button
-                        key={th}
-                        type="button"
-                        onClick={() => engineRef.current?.setEventTheme(th)}
-                        className={`px-2 py-0.5 rounded font-bold uppercase cursor-pointer ${
-                          hud.eventTheme === th
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'bg-white/10 text-slate-200'
-                        }`}
-                      >
-                        {th}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.triggerRallyPanicNow()}
-                      className="ml-1 px-2 py-0.5 rounded bg-rose-500/35 border border-rose-400/60 font-bold text-rose-100 cursor-pointer"
-                    >
-                      {hud.rallyPanicActive ? 'Crowd Alert Active' : 'Trigger Crowd Panic'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+            {/* Compact Nearby Video Screen, Fictional Event, Live Concert & IPL Stadium Controls (cleared above touch pedals) */}
+            {!hud.openBusiness &&
+              !hud.activeNpc &&
+              (hud.nearVideoScreen || hud.nearEventGround || hud.nearConcertArena || hud.nearCricketStadium) && (
+                <div
+                  className={`pointer-events-auto mx-auto flex flex-col items-center gap-2 max-w-[calc(100vw-2rem)] sm:max-w-xl ${
+                    hud.showTouchControls ? 'hud-touch-safe-margin mb-36 sm:mb-32' : 'mb-3'
+                  }`}
+                >
+                  {(hud.nearVideoScreen || hud.nearEventGround) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {hud.nearVideoScreen && (
+                        <div
+                          className="glass-pill flex items-center gap-2 px-3 py-1.5 rounded-full border border-sky-400/45 text-[11px] text-slate-100"
+                          style={{ backgroundColor: 'rgba(8, 16, 28, 0.72)' }}
+                        >
+                          <Tv className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                          <span className="max-w-[150px] truncate">{hud.nearVideoScreen.channelTitle}</span>
+                          <button
+                            type="button"
+                            onClick={() => engineRef.current?.toggleNearestVideoPlayback()}
+                            className="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/40 text-[10px] font-semibold cursor-pointer"
+                          >
+                            {hud.nearVideoScreen.playing ? 'Pause' : 'Play'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => engineRef.current?.cycleNearestVideoChannel()}
+                            className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Next Ch
+                          </button>
+                        </div>
+                      )}
+                      {hud.nearEventGround && (
+                        <div
+                          className="glass-pill flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-400/50 text-[10px] text-amber-100"
+                          style={{ backgroundColor: 'rgba(28, 18, 8, 0.76)' }}
+                        >
+                          <span className="font-semibold text-amber-300 mr-1">FICTIONAL EVENT:</span>
+                          {(['tvk', 'ntk', 'dmk', 'bjp', 'aiadmk'] as EventThemeId[]).map((th) => (
+                            <button
+                              key={th}
+                              type="button"
+                              onClick={() => engineRef.current?.setEventTheme(th)}
+                              className={`px-2 py-0.5 rounded-full font-bold uppercase cursor-pointer ${
+                                hud.eventTheme === th
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-white/10 text-slate-200'
+                              }`}
+                            >
+                              {th}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => engineRef.current?.triggerRallyPanicNow()}
+                            className="ml-1 px-2 py-0.5 rounded-full bg-rose-500/35 border border-rose-400/60 font-bold text-rose-100 cursor-pointer"
+                          >
+                            {hud.rallyPanicActive ? 'Crowd Alert Active' : 'Trigger Crowd Panic'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-            {/* Live Concert Arena & IPL Stadium quick controls */}
-            {!hud.openBusiness && !hud.activeNpc && (hud.nearConcertArena || hud.nearCricketStadium) && (
-              <div className="pointer-events-auto mx-auto mb-2 flex flex-wrap items-center justify-center gap-2">
-                {hud.nearConcertArena && (
-                  <div
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-pink-400/55 text-[11px] text-pink-100"
-                    style={{ backgroundColor: 'rgba(28, 10, 26, 0.92)' }}
-                  >
-                    <span className="font-semibold text-pink-300">
-                      {hud.stormPausedEvents ? 'CONCERT PAUSED (STORM):' : 'LIVE CONCERT:'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.triggerConcertMode('adhi')}
-                      className="px-2 py-0.5 rounded bg-pink-500/35 border border-pink-300/50 font-semibold cursor-pointer"
-                    >
-                      Adhi Live
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.triggerConcertMode('anirudh')}
-                      className="px-2 py-0.5 rounded bg-purple-500/35 border border-purple-300/50 font-semibold cursor-pointer"
-                    >
-                      Anirudh Live
-                    </button>
-                  </div>
-                )}
-                {hud.nearCricketStadium && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.triggerIplRoar()}
-                    className="px-3.5 py-1.5 rounded-xl border border-emerald-400/60 bg-emerald-950/90 text-[11px] font-semibold text-emerald-100 cursor-pointer"
-                  >
-                    IPL Stadium · Trigger Crowd Roar (CSK vs RCB)
-                  </button>
-                )}
-              </div>
-            )}
+                  {(hud.nearConcertArena || hud.nearCricketStadium) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {hud.nearConcertArena && (
+                        <div
+                          className="glass-pill flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-pink-400/55 text-[11px] text-pink-100"
+                          style={{ backgroundColor: 'rgba(28, 10, 26, 0.76)' }}
+                        >
+                          <span className="font-semibold text-pink-300">
+                            {hud.stormPausedEvents ? 'CONCERT PAUSED (STORM):' : 'LIVE CONCERT:'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => engineRef.current?.triggerConcertMode('adhi')}
+                            className="px-2.5 py-0.5 rounded-full bg-pink-500/35 border border-pink-300/50 font-semibold cursor-pointer"
+                          >
+                            Adhi Live
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => engineRef.current?.triggerConcertMode('anirudh')}
+                            className="px-2.5 py-0.5 rounded-full bg-purple-500/35 border border-purple-300/50 font-semibold cursor-pointer"
+                          >
+                            Anirudh Live
+                          </button>
+                        </div>
+                      )}
+                      {hud.nearCricketStadium && (
+                        <button
+                          type="button"
+                          onClick={() => engineRef.current?.triggerIplRoar()}
+                          className="glass-pill px-4 py-1.5 rounded-full border border-emerald-400/60 bg-emerald-950/75 text-[11px] font-semibold text-emerald-100 cursor-pointer"
+                        >
+                          IPL Stadium · Trigger Crowd Roar (CSK vs RCB)
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
             {/* Bottom strip (desktop mode actions + speedometer when touch controls are off) */}
             {!hud.showTouchControls && (
@@ -1451,8 +1583,10 @@ export default function App() {
           vehicle={hud.vehicle}
           ownedVehicles={hud.ownedVehicles}
           activeVehicleId={hud.activeVehicle.id}
+          teslaVariant={hud.teslaVariant}
           vehicleFuels={hud.vehicleFuels}
           onSwitchVehicle={(vid) => engineRef.current?.switchVehicle(vid)}
+          onSetTeslaVariant={(variant) => engineRef.current?.setTeslaVariant(variant)}
           onUpdate={(patch) => engineRef.current?.updateVehicleCustomization(patch)}
           onUpgrade={(stat) => engineRef.current?.upgradeStat(stat)}
           onClose={() => engineRef.current?.setPhase('playing')}
@@ -1607,6 +1741,22 @@ export default function App() {
           onCallTowTruck={() => engineRef.current?.callTowTruck()}
           onRepairFlatTire={() => engineRef.current?.repairFlatTire()}
           onDeliverEmergencyFuel={() => engineRef.current?.deliverEmergencyFuel()}
+          onSwitchVehicle={(vid) => engineRef.current?.switchVehicle(vid)}
+          onSetTeslaVariant={(variant) => engineRef.current?.setTeslaVariant(variant)}
+          onOpenGarage={() => engineRef.current?.openGarage()}
+        />
+      )}
+
+      {/* 7. Zero-Auth Driver Identity & Tamil Nadu Number Plate Modal */}
+      {showIdentityModal && (
+        <PlayerIdentityModal
+          initialProfile={playerProfile}
+          activeVehicleId={hud?.activeVehicle.id ?? 'koenigsegg_jesko'}
+          onConfirm={(profile) => {
+            setPlayerProfile(profile);
+            setShowIdentityModal(false);
+            engineRef.current?.setPlayerIdentity(profile);
+          }}
         />
       )}
     </div>

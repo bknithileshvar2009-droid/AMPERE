@@ -173,7 +173,11 @@ const NPC_SEED_LIST: Array<{
   { id: 'npc_play', name: 'Deepthi', role: 'volunteer', roleLabel: 'Host · Kids Playland', district: 'Southwest Family Zone', x: -180, z: 324, radius: 2.4, routine: 'work', greeting: 'Welcome to the Indoor Playground! Step inside to view the slides, ball pit & trampolines.', tip: 'Press E at the front arch to enter and walk around inside.' },
 ];
 
-export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem {
+export function createNpcSystem(
+  scene: THREE.Scene,
+  city: CityWorld,
+  contactShadowMap?: THREE.Texture
+): NpcSystem {
   const group = new THREE.Group();
   scene.add(group);
 
@@ -192,11 +196,12 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
   const armGeo = new THREE.BoxGeometry(0.13, 0.54, 0.13);
   armGeo.translate(0, -0.24, 0);
   const hatGeo = new THREE.CylinderGeometry(0.2, 0.22, 0.14, 8);
-  const npcShadowGeo = new THREE.CircleGeometry(0.46, 12);
+  const npcShadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
   const npcShadowMat = new THREE.MeshBasicMaterial({
-    color: 0x05070b,
+    color: contactShadowMap ? 0xffffff : 0x05070b,
+    map: contactShadowMap,
     transparent: true,
-    opacity: 0.34,
+    opacity: contactShadowMap ? 0.5 : 0.34,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,

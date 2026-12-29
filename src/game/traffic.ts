@@ -57,6 +57,7 @@ export interface TrafficSystem {
   onBlockedHonk?: () => void;
   getNearestPoliceDist: (playerPos: THREE.Vector3) => number;
   getPolicePositions: () => Array<{ x: number; z: number }>;
+  setRoadBlockZones: (zones: Array<{ x: number; z: number; radius: number }>) => void;
   dispatchAmbulanceTo: (x: number, z: number) => void;
   checkPlayerCollision: (playerPos: THREE.Vector3, radius: number) => {
     hit: boolean;
@@ -70,7 +71,12 @@ export interface TrafficSystem {
 const CAR_COLORS = [0xd4d9e0, 0x262c36, 0x3b5978, 0x8d1b24, 0x5c6670, 0x9c8b70, 0x1e4238];
 const LANE_OFFSET = 5.4;
 
-export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initialCount: number): TrafficSystem {
+export function createTrafficSystem(
+  scene: THREE.Scene,
+  city: CityWorld,
+  initialCount: number,
+  contactShadowMap?: THREE.Texture
+): TrafficSystem {
   const group = new THREE.Group();
   scene.add(group);
 
@@ -96,10 +102,46 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.9 });
   const headlampMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
   const tailGlowMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const glassDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.18, metalness: 0.6 });
+  const glassDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.16, metalness: 0.65 });
   const policeRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   const policeBlueMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
   const wheelBlackMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.85 });
+  const wheelWellMat = new THREE.MeshStandardMaterial({ color: 0x090b0f, roughness: 0.94 });
+  const trafficShadowMat = new THREE.MeshBasicMaterial({
+    color: contactShadowMap ? 0xffffff : 0x05070b,
+    map: contactShadowMap,
+    transparent: true,
+    opacity: contactShadowMap ? 0.54 : 0.32,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const trafficConeMat = new THREE.MeshBasicMaterial({
+    color: 0xfff0c8,
+    transparent: true,
+    opacity: 0.11,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const trafficConeGeo = new THREE.ConeGeometry(0.65, 4.0, 10, 1, true);
+  trafficConeGeo.translate(0, -2.0, 0);
+  trafficConeGeo.rotateX(Math.PI / 2);
+
+  const addShadowPlane = (parent: THREE.Group, w: number, len: number) => {
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(w, len), trafficShadowMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.y = 0.04;
+    parent.add(sh);
+  };
+  const addHeadCones = (parent: THREE.Group, xs: number[], y: number, z: number) => {
+    for (const x of xs) {
+      const c = new THREE.Mesh(trafficConeGeo, trafficConeMat);
+      c.position.set(x, y, z);
+      parent.add(c);
+    }
+  };
 
   // Canvas textures for 108 Ambulance, TN Town Bus route board, and Auto TN-45 plate (disposed cleanly)
   const disposableTexs: THREE.Texture[] = [];
@@ -217,21 +259,26 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     const wbr = new THREE.Mesh(wGeo, wheelBlackMat);
     wbr.position.set(0.68, 0.28, 0.88);
     g.add(wf, wbl, wbr);
+    addHeadCones(g, [0], 0.78, -1.44);
+    addShadowPlane(g, 1.9, 3.0);
     return g;
   };
 
   const createCityBus = () => {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.58, 2.38, 8.4), busGreenMat);
-    body.position.y = 1.62;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.56, 8.44), busCreamMat);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.58, 2.34, 8.35), busGreenMat);
+    body.position.y = 1.6;
+    const roofBevel = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.18, 8.15), busCreamMat);
+    roofBevel.position.y = 2.82;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.56, 8.4), busCreamMat);
     stripe.position.y = 1.98;
     const win = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.86, 7.25), glassDarkMat);
     win.position.y = 2.18;
-    const frontWind = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.96, 0.12), glassDarkMat);
-    frontWind.position.set(0, 2.18, -4.2);
+    const frontWind = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.96, 0.14), glassDarkMat);
+    frontWind.position.set(0, 2.18, -4.18);
+    frontWind.rotation.x = -0.06;
     const roofRack = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 5.2), chromeMat);
-    roofRack.position.set(0, 2.92, 0.4);
+    roofRack.position.set(0, 2.98, 0.4);
     const routeBoard = new THREE.Mesh(new THREE.PlaneGeometry(2.24, 0.42), busBoardMat);
     routeBoard.position.set(0, 2.74, -4.22);
     routeBoard.rotation.y = Math.PI;
@@ -246,7 +293,10 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       m.position.set(sx, 2.15, -3.98);
       g.add(m);
     }
-    g.add(body, stripe, win, frontWind, roofRack, routeBoard, bumper, frontLight, tailBar);
+    g.add(body, roofBevel, stripe, win, frontWind, roofRack, routeBoard, bumper, frontLight, tailBar);
+    const archGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.34, 12, 1, false, 0, Math.PI);
+    archGeo.rotateZ(Math.PI / 2);
+    archGeo.rotateX(Math.PI / 2);
     const wGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.28, 12);
     wGeo.rotateZ(Math.PI / 2);
     const rGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.3, 8);
@@ -257,12 +307,16 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       [-1.24, 2.45],
       [1.24, 2.45],
     ]) {
+      const arch = new THREE.Mesh(archGeo, wheelWellMat);
+      arch.position.set(wx * 0.96, 0.48, wz);
       const wh = new THREE.Mesh(wGeo, wheelBlackMat);
       wh.position.set(wx, 0.46, wz);
       const rm = new THREE.Mesh(rGeo, chromeMat);
       rm.position.set(wx, 0.46, wz);
-      g.add(wh, rm);
+      g.add(arch, wh, rm);
     }
+    addHeadCones(g, [-0.88, 0.88], 0.86, -4.24);
+    addShadowPlane(g, 3.25, 9.2);
     return g;
   };
 
@@ -305,20 +359,28 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       wh.position.set(wx, 0.48, wz);
       g.add(wh);
     }
+    addHeadCones(g, [-0.82, 0.82], 0.92, -3.58);
+    addShadowPlane(g, 3.1, 8.4);
     return g;
   };
 
   const createDeliveryVan = () => {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.95, 4.35), deliveryWhiteMat);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.92, 4.3), deliveryWhiteMat);
     body.position.y = 1.35;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.32, 4.38), deliveryStripeMat);
+    const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, 4.05), deliveryWhiteMat);
+    roofCap.position.y = 2.34;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.32, 4.34), deliveryStripeMat);
     stripe.position.y = 1.15;
-    const wind = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.68, 0.1), glassDarkMat);
-    wind.position.set(0, 1.72, -2.18);
+    const wind = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.68, 0.12), glassDarkMat);
+    wind.position.set(0, 1.72, -2.14);
+    wind.rotation.x = -0.18;
     const lights = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.16, 0.08), headlampMat);
     lights.position.set(0, 0.78, -2.2);
-    g.add(body, stripe, wind, lights);
+    g.add(body, roofCap, stripe, wind, lights);
+    const archGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.28, 10, 1, false, 0, Math.PI);
+    archGeo.rotateZ(Math.PI / 2);
+    archGeo.rotateX(Math.PI / 2);
     const wGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.22, 10);
     wGeo.rotateZ(Math.PI / 2);
     for (const [wx, wz] of [
@@ -327,10 +389,14 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       [-0.98, 1.35],
       [0.98, 1.35],
     ]) {
+      const arch = new THREE.Mesh(archGeo, wheelWellMat);
+      arch.position.set(wx * 0.95, 0.38, wz);
       const wh = new THREE.Mesh(wGeo, wheelBlackMat);
       wh.position.set(wx, 0.36, wz);
-      g.add(wh);
+      g.add(arch, wh);
     }
+    addHeadCones(g, [-0.66, 0.66], 0.78, -2.22);
+    addShadowPlane(g, 2.55, 5.1);
     return g;
   };
 
@@ -364,6 +430,8 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), riderHelmetMat);
     head.position.set(0, 1.56, 0.04);
     g.add(frame, tank, seat, handlebar, headLight, exhaust, wf, wr, torso, head);
+    addHeadCones(g, [0], 0.92, -0.86);
+    addShadowPlane(g, 1.05, 2.2);
     return g;
   };
 
@@ -394,11 +462,13 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     const hair = new THREE.Mesh(new THREE.SphereGeometry(0.158, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), autoBlackMat);
     hair.position.set(0, 1.56, 0.2);
     g.add(deck, apron, rearBody, bar, lamp, wf, wr, torso, head, hair);
+    addHeadCones(g, [0], 1.0, -0.66);
+    addShadowPlane(g, 1.0, 2.0);
     return g;
   };
 
   const createPoliceSUV = () => {
-    const g = createTrafficCar(0xf8fafc, 'suv');
+    const g = createTrafficCar(0xf8fafc, 'suv', contactShadowMap);
     const barL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.32), policeRedMat);
     barL.position.set(-0.3, 1.98, -0.15);
     const barR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.32), policeBlueMat);
@@ -411,15 +481,17 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
 
   const createAmbulance = () => {
     const g = new THREE.Group();
-    // Rear medical box van cabin
-    const rearCabin = new THREE.Mesh(new THREE.BoxGeometry(2.14, 1.88, 3.35), deliveryWhiteMat);
-    rearCabin.position.set(0, 1.56, 0.72);
+    // Rear sculpted medical box van cabin + beveled roof crown
+    const rearCabin = new THREE.Mesh(new THREE.BoxGeometry(2.14, 1.84, 3.35), deliveryWhiteMat);
+    rearCabin.position.set(0, 1.54, 0.72);
+    const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.14, 3.18), deliveryWhiteMat);
+    roofCrown.position.set(0, 2.51, 0.72);
     // Front engine hood & contoured driver cab (Force Traveller / Maruti 108 style)
     const cab = new THREE.Mesh(new THREE.BoxGeometry(2.02, 1.38, 1.15), deliveryWhiteMat);
     cab.position.set(0, 1.24, -1.45);
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.72, 0.86), deliveryWhiteMat);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.68, 0.86), deliveryWhiteMat);
     hood.position.set(0, 0.88, -2.26);
-    hood.rotation.x = 0.14;
+    hood.rotation.x = 0.16;
     const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.68, 0.12), glassDarkMat);
     windshield.position.set(0, 1.66, -1.94);
     windshield.rotation.x = -0.34;
@@ -457,26 +529,33 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     rearCrossH.position.set(0, 1.88, 2.42);
     // Roof AC unit + alternating flashing red/blue beacon lightbar
     const acBox = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.24, 0.85), chromeMat);
-    acBox.position.set(0, 2.6, 0.45);
+    acBox.position.set(0, 2.64, 0.45);
     const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.1, 0.36), autoBlackMat);
-    barBase.position.set(0, 2.54, -0.78);
+    barBase.position.set(0, 2.58, -0.78);
     const barL = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 0.32), policeRedMat);
-    barL.position.set(-0.32, 2.68, -0.78);
+    barL.position.set(-0.32, 2.72, -0.78);
     const barR = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.22, 0.32), policeBlueMat);
-    barR.position.set(0.32, 2.68, -0.78);
-    // 4 rubber tires + silver rims + wheel arches
+    barR.position.set(0.32, 2.72, -0.78);
+    // 4 rubber tires + silver rims + visible recessed wheel arches
+    const archGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.32, 10, 1, false, 0, Math.PI);
+    archGeo.rotateZ(Math.PI / 2);
+    archGeo.rotateX(Math.PI / 2);
     const wGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.26, 12);
     wGeo.rotateZ(Math.PI / 2);
     const rGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.28, 10);
     rGeo.rotateZ(Math.PI / 2);
     for (const [wx, wz] of [[-1.02, -1.68], [1.02, -1.68], [-1.02, 1.48], [1.02, 1.48]]) {
+      const arch = new THREE.Mesh(archGeo, wheelWellMat);
+      arch.position.set(wx * 0.94, 0.4, wz);
       const wh = new THREE.Mesh(wGeo, wheelBlackMat);
       wh.position.set(wx, 0.38, wz);
       const rm = new THREE.Mesh(rGeo, chromeMat);
       rm.position.set(wx, 0.38, wz);
-      g.add(wh, rm);
+      g.add(arch, wh, rm);
     }
-    g.add(rearCabin, cab, hood, windshield, bumper, grille, headL, headR, tailL, tailR, doorSeam, sideL, sideR, rearCrossV, rearCrossH, acBox, barBase, barL, barR);
+    g.add(rearCabin, roofCrown, cab, hood, windshield, bumper, grille, headL, headR, tailL, tailR, doorSeam, sideL, sideR, rearCrossV, rearCrossH, acBox, barBase, barL, barR);
+    addHeadCones(g, [-0.72, 0.72], 0.84, -2.67);
+    addShadowPlane(g, 2.75, 5.7);
     return g;
   };
 
@@ -540,7 +619,7 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       const bodyType =
         i % 5 === 0 ? 'van' : i % 3 === 0 ? 'suv' : i % 2 === 0 ? 'hatchback' : 'sedan';
       role = bodyType;
-      mesh = createTrafficCar(color, bodyType);
+      mesh = createTrafficCar(color, bodyType, contactShadowMap);
     }
 
     const axis: 'x' | 'z' = i % 2 === 0 ? 'z' : 'x';
@@ -577,7 +656,7 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
   const skyGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const skyTailMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
 
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 14; i++) {
     const cg = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.75, 4.6), skyBodyMat);
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 2.2), skyGlowMat);
@@ -588,29 +667,51 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
 
     const axis: 'x' | 'z' = i % 2 === 0 ? 'z' : 'x';
     const dir: 1 | -1 = i % 4 < 2 ? 1 : -1;
-    const alt = 58 + (i % 4) * 26;
+    const alt = 56 + (i % 5) * 24;
     const laneCoord = ROAD_COORDS[(i * 2 + 1) % ROAD_COORDS.length];
-    const pos = -380 + i * 95;
+    const pos = -400 + i * 60;
     cg.rotation.y = axis === 'z' ? (dir === 1 ? Math.PI : 0) : dir === 1 ? -Math.PI / 2 : Math.PI / 2;
     group.add(cg);
 
-    skyCruisers.push({ mesh: cg, axis, dir, altitude: alt, laneCoord, pos, speed: 32 + (i % 3) * 11 });
+    skyCruisers.push({ mesh: cg, axis, dir, altitude: alt, laneCoord, pos, speed: 30 + (i % 4) * 9 });
   }
 
   // Progressively upgrade procedural meshes with real .glb vehicle models from jsDelivr CDN.
   // Procedural auto-rickshaw & motorcycle remain untouched (no matching .glb in repo).
   let disposed = false;
   const roleFileVariants: Partial<Record<TrafficRole, readonly string[]>> = {
-    police: [GLB_MANIFEST.police],
+    police: [GLB_MANIFEST.police, GLB_MANIFEST.policeTractor],
     ambulance: [GLB_MANIFEST.ambulance],
     bus: [GLB_MANIFEST.bus],
-    truck: [GLB_MANIFEST.truck, GLB_MANIFEST.fireTruck, GLB_MANIFEST.garbageTruck],
-    delivery: [GLB_MANIFEST.delivery],
-    scooter: [GLB_MANIFEST.scooter],
-    sedan: [GLB_MANIFEST.sedan, GLB_MANIFEST.raceCar],
-    hatchback: [GLB_MANIFEST.hatchback],
-    suv: [GLB_MANIFEST.suv, GLB_MANIFEST.suvLuxury],
-    van: [GLB_MANIFEST.van],
+    truck: [
+      GLB_MANIFEST.truck,
+      GLB_MANIFEST.fireTruck,
+      GLB_MANIFEST.garbageTruck,
+      GLB_MANIFEST.portTruckFlat,
+      GLB_MANIFEST.portTruckLoaded,
+      GLB_MANIFEST.airportFuelTruck,
+    ],
+    delivery: [GLB_MANIFEST.delivery, GLB_MANIFEST.deliveryFlat, GLB_MANIFEST.workshopPickup],
+    scooter: [GLB_MANIFEST.scooter, GLB_MANIFEST.quadBike, GLB_MANIFEST.utilityBicycle, GLB_MANIFEST.sprintKart],
+    sedan: [
+      GLB_MANIFEST.sedan,
+      GLB_MANIFEST.workshopSedan,
+      GLB_MANIFEST.raceCar,
+      GLB_MANIFEST.futuristicRaceCar,
+    ],
+    hatchback: [
+      GLB_MANIFEST.hatchback,
+      GLB_MANIFEST.driftCoupe,
+      GLB_MANIFEST.workshopRacer,
+      GLB_MANIFEST.player,
+    ],
+    suv: [
+      GLB_MANIFEST.suv,
+      GLB_MANIFEST.suvLuxury,
+      GLB_MANIFEST.enduranceProto,
+      GLB_MANIFEST.formulaSprinter,
+    ],
+    van: [GLB_MANIFEST.van, GLB_MANIFEST.workshopPickup, GLB_MANIFEST.deliveryFlat],
   };
 
   (Object.entries(roleFileVariants) as Array<[TrafficRole, readonly string[]]>).forEach(
@@ -647,6 +748,11 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
             receiveShadow: true,
             tintHex: car.colorHex,
           });
+          glbModel.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              obj.userData.sharedGlbAsset = true;
+            }
+          });
           car.mesh.add(glbModel);
 
           // Snap preserved beacons/route board snugly onto the loaded GLB roof height
@@ -675,12 +781,22 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     }
   );
 
-  // Replace ambient sky cruisers with real helicopters, airliner & blimp from GitHub
+  // Replace ambient sky cruisers with real helicopters, aircraft, drones & DBSBT craft
   const skyFiles: readonly string[] = [
-    GLB_MANIFEST.helicopter,
+    GLB_MANIFEST.dbsbt,
     GLB_MANIFEST.helicopter,
     GLB_MANIFEST.airliner,
     GLB_MANIFEST.blimp,
+    GLB_MANIFEST.jetFighter,
+    GLB_MANIFEST.propPlane,
+    GLB_MANIFEST.biplane,
+    GLB_MANIFEST.glider,
+    GLB_MANIFEST.hotAirBalloon,
+    GLB_MANIFEST.drone,
+    GLB_MANIFEST.cyberDrone,
+    GLB_MANIFEST.spaceFighter,
+    GLB_MANIFEST.spaceShuttle,
+    GLB_MANIFEST.flyingSaucer,
   ];
   skyCruisers.forEach((sc, idx) => {
     const filename = skyFiles[idx % skyFiles.length];
@@ -697,11 +813,17 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
         castShadow: false,
         receiveShadow: false,
       });
+      aircraft.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.userData.sharedGlbAsset = true;
+        }
+      });
       sc.mesh.add(aircraft);
     });
   });
 
   let activeCount = initialCount;
+  let roadBlockZones: Array<{ x: number; z: number; radius: number }> = [];
 
   const setActiveCount = (count: number) => {
     activeCount = Math.max(0, Math.min(maxPool, count));
@@ -775,6 +897,23 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
               honkCooldown = 4.5 + Math.random() * 2.5;
               honkCb();
             }
+          }
+        }
+      }
+
+      // Pause & queue smoothly before active Protest / Accident barricades
+      if (!c.isAmbulance && !(c.isPolice && pursuitActive) && roadBlockZones.length > 0) {
+        const cx = c.axis === 'z' ? c.laneCoord : c.pos;
+        const cz = c.axis === 'x' ? c.laneCoord : c.pos;
+        for (const bz of roadBlockZones) {
+          const dBlock = Math.hypot(cx - bz.x, cz - bz.z);
+          if (dBlock < bz.radius + 9) {
+            targetSpeed = 0;
+            if (honkCooldown <= 0 && Math.hypot(cx - playerPos.x, cz - playerPos.z) < 60 && honkCb) {
+              honkCooldown = 5.5 + Math.random() * 3;
+              honkCb();
+            }
+            break;
           }
         }
       }
@@ -884,6 +1023,9 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     },
     getNearestPoliceDist,
     getPolicePositions,
+    setRoadBlockZones: (zones) => {
+      roadBlockZones = zones;
+    },
     dispatchAmbulanceTo: (x: number, z: number) => {
       ambulanceTarget = { x, z, timer: 24 };
       const ambCar = cars.find((c) => c.isAmbulance);
@@ -897,7 +1039,7 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     dispose: () => {
       disposed = true;
       group.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
+        if ((obj as THREE.Mesh).isMesh && !obj.userData?.sharedGlbAsset) {
           (obj as THREE.Mesh).geometry.dispose();
         }
       });
@@ -928,6 +1070,10 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
       policeRedMat.dispose();
       policeBlueMat.dispose();
       wheelBlackMat.dispose();
+      wheelWellMat.dispose();
+      trafficShadowMat.dispose();
+      trafficConeMat.dispose();
+      trafficConeGeo.dispose();
       skyBodyMat.dispose();
       skyGlowMat.dispose();
       skyTailMat.dispose();

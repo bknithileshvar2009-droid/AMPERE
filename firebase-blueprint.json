@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "PlayerSyncState": {
+      "title": "PlayerSyncState",
+      "description": "Live multiplayer vehicle and driver state for a single client under /players/{playerId}",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "numberPlate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 13
+        },
+        "carModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "rotX": { "type": "number" },
+        "rotY": { "type": "number" },
+        "rotZ": { "type": "number" },
+        "speed": { "type": "number" },
+        "isFlying": { "type": "boolean" },
+        "boostActive": { "type": "boolean" },
+        "cash": { "type": "number" },
+        "fuel": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": [
+        "playerId",
+        "name",
+        "numberPlate",
+        "carModel",
+        "x",
+        "y",
+        "z",
+        "rotX",
+        "rotY",
+        "rotZ",
+        "speed",
+        "isFlying",
+        "boostActive",
+        "cash",
+        "fuel",
+        "updatedAt"
+      ]
+    },
+    "PlayerLogEntry": {
+      "title": "PlayerLogEntry",
+      "description": "Isolated per-player event log entry stored under /logs/{playerId}/entries/{entryId}",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "playerId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 32 },
+        "message": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "playerId", "category", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerSyncState" },
+      "description": "Live world position, plate, and vehicle state isolated per unique local playerId."
+    },
+    "/logs/{playerId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/PlayerLogEntry" },
+      "description": "Isolated per-player crash, fuel, and wanted logs."
+    }
+  }
+}

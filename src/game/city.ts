@@ -51,7 +51,14 @@ export interface CityWorld {
   isNearMarriageHall: (playerPos: THREE.Vector3) => boolean;
   triggerRallyPanic: () => void;
   isRallyPanicActive: () => boolean;
-  update: (dt: number, time: number, nightFactor: number, wetFactor: number, playerPos?: THREE.Vector3) => void;
+  update: (
+    dt: number,
+    time: number,
+    nightFactor: number,
+    wetFactor: number,
+    playerPos?: THREE.Vector3,
+    cameraPos?: THREE.Vector3
+  ) => void;
   setDetailLevel: (showFineDetails: boolean) => void;
   dispose: () => void;
 }
@@ -81,7 +88,8 @@ interface TrafficSignalMeshes {
 export function buildCity(
   scene: THREE.Scene,
   textures: TextureLibrary,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  onStadiumBoundary?: (isSix: boolean) => void
 ): CityWorld {
   const group = new THREE.Group();
   scene.add(group);
@@ -212,14 +220,14 @@ export function buildCity(
   });
 
   const waterMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x154566,
+    color: 0x0f4c6c,
     bumpMap: textures.waterBumpMap,
-    bumpScale: 0.3,
-    roughness: 0.14,
-    metalness: 0.22,
+    bumpScale: 0.36,
+    roughness: 0.11,
+    metalness: 0.28,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.1,
-    envMapIntensity: 1.65,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 2.05,
   });
 
   const crownAccentMat = new THREE.MeshStandardMaterial({
@@ -239,13 +247,13 @@ export function buildCity(
         map: set.map,
         emissiveMap: set.emissiveMap,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.15,
+        emissiveIntensity: 0.18,
         roughnessMap: set.roughnessMap,
         bumpMap: set.bumpMap,
-        bumpScale: 0.16,
-        roughness: 0.78,
-        metalness: 0.42,
-        envMapIntensity: 1.3,
+        bumpScale: 0.2,
+        roughness: 0.74,
+        metalness: 0.46,
+        envMapIntensity: 1.55,
       })
   );
 
@@ -1247,18 +1255,29 @@ export function buildCity(
     }
   }
 
-  // 7. Instanced Multi-Limb Organic Trees (flared trunk + branching limbs + 3-cluster varied canopy)
+  // 7. Instanced Sculpted Multi-Tier Foliage Trees (flared trunk + branches + 3-shade layered canopy + contact shadow)
   const treeMaterials: THREE.Material[] = [];
+  const treeContactShadowMat = new THREE.MeshBasicMaterial({
+    map: textures.contactShadowMap,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  treeMaterials.push(treeContactShadowMat);
+
   if (treePositions.length > 0) {
-    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.52, 4.1, 8);
-    trunkGeo.translate(0, 2.05, 0);
-    const branchGeoL = new THREE.CylinderGeometry(0.09, 0.18, 2.2, 6);
-    branchGeoL.rotateZ(0.62);
-    branchGeoL.translate(-0.78, 3.8, 0.12);
-    const branchGeoR = new THREE.CylinderGeometry(0.08, 0.16, 2.0, 6);
-    branchGeoR.rotateZ(-0.56);
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.56, 4.2, 7);
+    trunkGeo.translate(0, 2.1, 0);
+    const branchGeoL = new THREE.CylinderGeometry(0.08, 0.17, 2.35, 6);
+    branchGeoL.rotateZ(0.64);
+    branchGeoL.translate(-0.82, 3.8, 0.15);
+    const branchGeoR = new THREE.CylinderGeometry(0.08, 0.16, 2.15, 6);
+    branchGeoR.rotateZ(-0.58);
     branchGeoR.rotateY(0.5);
-    branchGeoR.translate(0.68, 3.9, -0.2);
+    branchGeoR.translate(0.72, 3.95, -0.22);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.96 });
     treeMaterials.push(trunkMat);
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
@@ -1266,24 +1285,48 @@ export function buildCity(
     const branchRInst = new THREE.InstancedMesh(branchGeoR, trunkMat, treePositions.length);
     trunkInst.castShadow = !isSoftwareGl;
 
-    const canopyLowerGeo = new THREE.IcosahedronGeometry(2.55, 1);
-    canopyLowerGeo.scale(1.18, 0.78, 1.12);
-    canopyLowerGeo.translate(-0.35, 4.75, 0.15);
-    const canopyMidGeo = new THREE.IcosahedronGeometry(2.05, 1);
-    canopyMidGeo.scale(1.1, 0.85, 1.05);
-    canopyMidGeo.translate(0.85, 5.2, -0.45);
-    const canopyUpperGeo = new THREE.IcosahedronGeometry(1.75, 1);
-    canopyUpperGeo.scale(1.05, 0.82, 1.0);
-    canopyUpperGeo.translate(0.1, 6.35, 0.2);
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.02 });
+    // Multi-layered low-poly organic foliage tiers (flattened oct-cones & layered leaf plates, not blobs)
+    const tierBaseGeo = new THREE.CylinderGeometry(0.85, 2.85, 1.55, 7);
+    tierBaseGeo.scale(1.12, 1.0, 1.04);
+    tierBaseGeo.translate(-0.3, 4.35, 0.14);
+
+    const tierMidGeo = new THREE.CylinderGeometry(0.65, 2.35, 1.45, 7);
+    tierMidGeo.rotateY(0.42);
+    tierMidGeo.rotateZ(-0.08);
+    tierMidGeo.translate(0.58, 5.25, -0.32);
+
+    const tierTopGeo = new THREE.ConeGeometry(1.85, 1.85, 7);
+    tierTopGeo.rotateY(0.85);
+    tierTopGeo.translate(0.05, 6.45, 0.08);
+
+    const tierAccentGeo = new THREE.CylinderGeometry(0.55, 1.65, 1.15, 6);
+    tierAccentGeo.rotateZ(0.14);
+    tierAccentGeo.translate(-0.78, 5.45, -0.45);
+
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.86,
+      metalness: 0.02,
+      flatShading: true,
+    });
     treeMaterials.push(canopyMat);
-    const canopyInst1 = new THREE.InstancedMesh(canopyLowerGeo, canopyMat, treePositions.length);
-    const canopyInst2 = new THREE.InstancedMesh(canopyMidGeo, canopyMat, treePositions.length);
-    const canopyInst3 = new THREE.InstancedMesh(canopyUpperGeo, canopyMat, treePositions.length);
+    const canopyInst1 = new THREE.InstancedMesh(tierBaseGeo, canopyMat, treePositions.length);
+    const canopyInst2 = new THREE.InstancedMesh(tierMidGeo, canopyMat, treePositions.length);
+    const canopyInst3 = new THREE.InstancedMesh(tierTopGeo, canopyMat, treePositions.length);
+    const canopyInst4 = new THREE.InstancedMesh(tierAccentGeo, canopyMat, treePositions.length);
     canopyInst1.castShadow = !isSoftwareGl;
     canopyInst1.receiveShadow = true;
 
+    const treeShadowGeo = new THREE.PlaneGeometry(6.8, 6.8);
+    treeShadowGeo.rotateX(-Math.PI / 2);
+    const treeShadowInst = new THREE.InstancedMesh(
+      treeShadowGeo,
+      treeContactShadowMat,
+      treePositions.length
+    );
+
     const dummy = new THREE.Object3D();
+    const sDummy = new THREE.Object3D();
     const tColor = new THREE.Color();
     treePositions.forEach((t, i) => {
       const sVar = t.scale * (0.9 + ((i * 7) % 5) * 0.05);
@@ -1297,25 +1340,53 @@ export function buildCity(
       canopyInst1.setMatrixAt(i, dummy.matrix);
       canopyInst2.setMatrixAt(i, dummy.matrix);
       canopyInst3.setMatrixAt(i, dummy.matrix);
+      canopyInst4.setMatrixAt(i, dummy.matrix);
 
-      tColor.setRGB(0.14 * t.tint, 0.36 * t.tint, 0.15 * t.tint);
+      sDummy.position.set(t.x, 0.24, t.z);
+      sDummy.rotation.set(0, 0, 0);
+      sDummy.scale.setScalar(sVar);
+      sDummy.updateMatrix();
+      treeShadowInst.setMatrixAt(i, sDummy.matrix);
+
+      // 3 distinct rich green foliage shades
+      tColor.setRGB(0.11 * t.tint, 0.33 * t.tint, 0.14 * t.tint); // deep neem shade
       canopyInst1.setColorAt(i, tColor);
-      tColor.setRGB(0.18 * t.tint, 0.44 * t.tint, 0.18 * t.tint);
+      tColor.setRGB(0.17 * t.tint, 0.44 * t.tint, 0.18 * t.tint); // mid leaf green
       canopyInst2.setColorAt(i, tColor);
-      tColor.setRGB(0.24 * t.tint, 0.51 * t.tint, 0.21 * t.tint);
+      canopyInst4.setColorAt(i, tColor);
+      tColor.setRGB(0.25 * t.tint, 0.54 * t.tint, 0.21 * t.tint); // sunlit crown green
       canopyInst3.setColorAt(i, tColor);
     });
-    for (const inst of [trunkInst, branchLInst, branchRInst, canopyInst1, canopyInst2, canopyInst3]) {
+    for (const inst of [
+      trunkInst,
+      branchLInst,
+      branchRInst,
+      canopyInst1,
+      canopyInst2,
+      canopyInst3,
+      canopyInst4,
+      treeShadowInst,
+    ]) {
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
     }
     if (canopyInst1.instanceColor) canopyInst1.instanceColor.needsUpdate = true;
     if (canopyInst2.instanceColor) canopyInst2.instanceColor.needsUpdate = true;
     if (canopyInst3.instanceColor) canopyInst3.instanceColor.needsUpdate = true;
-    group.add(trunkInst, branchLInst, branchRInst, canopyInst1, canopyInst2, canopyInst3);
+    if (canopyInst4.instanceColor) canopyInst4.instanceColor.needsUpdate = true;
+    group.add(
+      trunkInst,
+      branchLInst,
+      branchRInst,
+      canopyInst1,
+      canopyInst2,
+      canopyInst3,
+      canopyInst4,
+      treeShadowInst
+    );
   }
 
-  // 7b. Instanced Curved Coconut / Palm Trees (curved segmented trunk + 8 arched frond blades)
+  // 7b. Instanced Curved Coconut / Palm Trees (curved segmented trunk + 10 arched frond blades + contact shadow)
   const palmSpots: Array<{ x: number; z: number; scale: number; rot: number }> = [
     // Coastal & Beach palm avenue
     ...Array.from({ length: 14 }, (_, i) => ({ x: 405 + (i % 2) * 14, z: 210 + i * 16, scale: 0.95 + (i % 3) * 0.12, rot: i * 0.9 })),
@@ -1346,17 +1417,27 @@ export function buildCity(
 
     const fCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(1.25, 0.55, 0),
-      new THREE.Vector3(2.45, -0.35, 0),
-      new THREE.Vector3(3.15, -1.25, 0),
+      new THREE.Vector3(1.3, 0.62, 0),
+      new THREE.Vector3(2.55, -0.32, 0),
+      new THREE.Vector3(3.3, -1.35, 0),
     ]);
-    const frondGeo = new THREE.TubeGeometry(fCurve, 5, 0.14, 4, false);
-    frondGeo.scale(1, 0.28, 2.2);
-    const frondMat = new THREE.MeshStandardMaterial({ color: 0x2f6e2d, roughness: 0.82 });
+    const frondGeo = new THREE.TubeGeometry(fCurve, 5, 0.15, 4, false);
+    frondGeo.scale(1, 0.28, 2.3);
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
     treeMaterials.push(frondMat);
-    const frondsPerPalm = 8;
+    const frondsPerPalm = 10;
     const frondInst = new THREE.InstancedMesh(frondGeo, frondMat, palmSpots.length * frondsPerPalm);
+
+    const palmShadowGeo = new THREE.PlaneGeometry(5.8, 5.8);
+    palmShadowGeo.rotateX(-Math.PI / 2);
+    const palmShadowInst = new THREE.InstancedMesh(
+      palmShadowGeo,
+      treeContactShadowMat,
+      palmSpots.length
+    );
+
     const dummy = new THREE.Object3D();
+    const sDummy = new THREE.Object3D();
     const fColor = new THREE.Color();
     palmSpots.forEach((p, i) => {
       dummy.position.set(p.x, 0.12, p.z);
@@ -1364,29 +1445,38 @@ export function buildCity(
       dummy.scale.setScalar(p.scale);
       dummy.updateMatrix();
       pTrunkInst.setMatrixAt(i, dummy.matrix);
+
+      sDummy.position.set(p.x + Math.cos(p.rot) * 0.55, 0.23, p.z - Math.sin(p.rot) * 0.55);
+      sDummy.rotation.set(0, 0, 0);
+      sDummy.scale.setScalar(p.scale);
+      sDummy.updateMatrix();
+      palmShadowInst.setMatrixAt(i, sDummy.matrix);
+
       const topX = p.x + Math.cos(p.rot) * 1.15 * p.scale;
       const topZ = p.z - Math.sin(p.rot) * 1.15 * p.scale;
       const topY = 0.12 + 8.1 * p.scale;
       for (let f = 0; f < frondsPerPalm; f++) {
         const idx = i * frondsPerPalm + f;
         dummy.position.set(topX, topY, topZ);
-        dummy.rotation.set(0.18 + (f % 2) * 0.22, p.rot + (f / frondsPerPalm) * Math.PI * 2, 0);
-        dummy.scale.setScalar(p.scale * (0.9 + (f % 3) * 0.08));
+        dummy.rotation.set(0.14 + (f % 3) * 0.18, p.rot + (f / frondsPerPalm) * Math.PI * 2, 0);
+        dummy.scale.setScalar(p.scale * (0.86 + (f % 3) * 0.1));
         dummy.updateMatrix();
         frondInst.setMatrixAt(idx, dummy.matrix);
-        fColor.setRGB(0.16 + (f % 2) * 0.05, 0.43 + (f % 3) * 0.05, 0.16);
+        fColor.setRGB(0.15 + (f % 3) * 0.05, 0.41 + (f % 3) * 0.07, 0.15);
         frondInst.setColorAt(idx, fColor);
       }
     });
     pTrunkInst.instanceMatrix.needsUpdate = true;
     frondInst.instanceMatrix.needsUpdate = true;
+    palmShadowInst.instanceMatrix.needsUpdate = true;
     if (frondInst.instanceColor) frondInst.instanceColor.needsUpdate = true;
     pTrunkInst.computeBoundingSphere();
     frondInst.computeBoundingSphere();
-    group.add(pTrunkInst, frondInst);
+    palmShadowInst.computeBoundingSphere();
+    group.add(pTrunkInst, frondInst, palmShadowInst);
   }
 
-  // 8. Instanced Streetlamps + Warm Night Light Pools (single draw call)
+  // 8. Instanced Streetlamps + Warm Night Light Pools (with camera-occlusion fading)
   const lampPoolMat = new THREE.MeshBasicMaterial({
     color: 0xffc978,
     map: textures.glowDiscMap,
@@ -1398,15 +1488,18 @@ export function buildCity(
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
+  let poleInst: THREE.InstancedMesh | null = null;
+  let bulbInst: THREE.InstancedMesh | null = null;
   let lampPoolInst: THREE.InstancedMesh | null = null;
+  const lampScaleVis = new Float32Array(streetLampPositions.length).fill(1);
   if (streetLampPositions.length > 0) {
     const poleGeo = new THREE.CylinderGeometry(0.12, 0.18, 7.2, 6);
     poleGeo.translate(0, 3.6, 0);
-    const poleInst = new THREE.InstancedMesh(poleGeo, darkSteelMat, streetLampPositions.length);
+    poleInst = new THREE.InstancedMesh(poleGeo, darkSteelMat, streetLampPositions.length);
 
     const bulbGeo = new THREE.BoxGeometry(1.1, 0.18, 0.42);
     bulbGeo.translate(0.7, 7.2, 0);
-    const bulbInst = new THREE.InstancedMesh(bulbGeo, lampGlowMat, streetLampPositions.length);
+    bulbInst = new THREE.InstancedMesh(bulbGeo, lampGlowMat, streetLampPositions.length);
 
     const poolGeo = new THREE.PlaneGeometry(11.5, 11.5);
     poolGeo.rotateX(-Math.PI / 2);
@@ -1418,8 +1511,8 @@ export function buildCity(
       dummy.rotation.set(0, lp.rotY, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      poleInst.setMatrixAt(i, dummy.matrix);
-      bulbInst.setMatrixAt(i, dummy.matrix);
+      poleInst!.setMatrixAt(i, dummy.matrix);
+      bulbInst!.setMatrixAt(i, dummy.matrix);
       dummy.position.set(lp.x + Math.cos(lp.rotY) * 1.4, 0.11, lp.z - Math.sin(lp.rotY) * 1.4);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
@@ -1519,7 +1612,7 @@ export function buildCity(
   colliders.push(...markets.colliders);
 
   // 14. Build AMPERE Posters, Banners, Marriage Hall, Video Screens, Bus/Rail Stations, Checkpoint & Ambulance Scene
-  const worldEvents: WorldEventsExpansion = buildWorldEvents(scene, textures, isSoftwareGl);
+  const worldEvents: WorldEventsExpansion = buildWorldEvents(scene, textures, isSoftwareGl, onStadiumBoundary);
   colliders.push(...worldEvents.colliders);
 
   // 15. Build 6 Architectural Landmark Buildings (MGM College, Playground, Reid Hospital, Preventorium, Towers)
@@ -1636,27 +1729,83 @@ export function buildCity(
     return 0.06;
   };
 
-  const update = (dt: number, time: number, nightFactor: number, wetFactor: number, playerPos?: THREE.Vector3) => {
+  const _occDummy = new THREE.Object3D();
+
+  const update = (
+    dt: number,
+    time: number,
+    nightFactor: number,
+    wetFactor: number,
+    playerPos?: THREE.Vector3,
+    cameraPos?: THREE.Vector3
+  ) => {
     signalClock += dt;
 
     textures.waterBumpMap.offset.x = time * 0.028;
     textures.waterBumpMap.offset.y = time * 0.019;
 
-    const winEmissive = 0.08 + nightFactor * 1.45;
+    const winEmissive = 0.08 + nightFactor * 1.65;
     buildingMaterials.forEach((m) => {
       m.emissiveIntensity = winEmissive;
     });
 
-    // Enhanced wet road specular reflections during rain/storm
-    roadMaterial.roughness = THREE.MathUtils.lerp(0.86, 0.16, wetFactor);
-    roadMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.48, wetFactor);
-    crosswalkMat.roughness = THREE.MathUtils.lerp(0.84, 0.18, wetFactor);
+    // Wet road specular sheen during rain (roughness: 0.25, metalness: 0.15)
+    roadMaterial.roughness = THREE.MathUtils.lerp(0.86, 0.25, wetFactor);
+    roadMaterial.metalness = THREE.MathUtils.lerp(0.08, 0.15, wetFactor);
+    crosswalkMat.roughness = THREE.MathUtils.lerp(0.84, 0.25, wetFactor);
+    crosswalkMat.metalness = THREE.MathUtils.lerp(0.06, 0.15, wetFactor);
 
-    stationSignMat.emissiveIntensity = 0.42 + nightFactor * 1.1;
+    stationSignMat.emissiveIntensity = 0.42 + nightFactor * 1.25;
     lampGlowMat.color.setHex(nightFactor > 0.25 ? 0xffe4ad : 0xcbd5e1);
-    lampPoolMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.12) * 0.48, 0, 0.42) * (1 + wetFactor * 0.28);
+    lampPoolMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.12) * 0.52, 0, 0.46) * (1 + wetFactor * 0.32);
     if (lampPoolInst) lampPoolInst.visible = nightFactor > 0.14;
-    crownAccentMat.emissiveIntensity = 0.7 + nightFactor * 1.85;
+    crownAccentMat.emissiveIntensity = 0.8 + nightFactor * 2.05;
+
+    // Smoothly shrink/hide streetlights that cross directly between chase camera & player car
+    if (poleInst && bulbInst && streetLampPositions.length > 0) {
+      let dirty = false;
+      const checkCam = Boolean(playerPos && cameraPos);
+      const ax = checkCam ? cameraPos!.x : 0;
+      const az = checkCam ? cameraPos!.z : 0;
+      const bx = checkCam ? playerPos!.x : 0;
+      const bz = checkCam ? playerPos!.z : 0;
+      const abx = bx - ax;
+      const abz = bz - az;
+      const abLenSq = abx * abx + abz * abz;
+
+      for (let i = 0; i < streetLampPositions.length; i++) {
+        const lp = streetLampPositions[i];
+        let targetVis = 1;
+        if (checkCam && abLenSq > 4) {
+          const apx = lp.x - ax;
+          const apz = lp.z - az;
+          const t = THREE.MathUtils.clamp((apx * abx + apz * abz) / abLenSq, 0.02, 0.96);
+          const closestX = ax + abx * t;
+          const closestZ = az + abz * t;
+          const dx = lp.x - closestX;
+          const dz = lp.z - closestZ;
+          if (dx * dx + dz * dz < 6.25 && t > 0.02 && t < 0.96) {
+            targetVis = 0.01;
+          }
+        }
+        const cur = lampScaleVis[i];
+        if (Math.abs(cur - targetVis) > 0.005) {
+          const next = THREE.MathUtils.damp(cur, targetVis, targetVis < cur ? 18 : 10, dt);
+          lampScaleVis[i] = next;
+          _occDummy.position.set(lp.x, 0.18, lp.z);
+          _occDummy.rotation.set(0, lp.rotY, 0);
+          _occDummy.scale.setScalar(next);
+          _occDummy.updateMatrix();
+          poleInst.setMatrixAt(i, _occDummy.matrix);
+          bulbInst.setMatrixAt(i, _occDummy.matrix);
+          dirty = true;
+        }
+      }
+      if (dirty) {
+        poleInst.instanceMatrix.needsUpdate = true;
+        bulbInst.instanceMatrix.needsUpdate = true;
+      }
+    }
 
     const blink = Math.sin(time * 2.8) > 0.35;
     beaconMat.color.setHex(blink ? 0xff2a3a : 0x450a0a);

@@ -1,4 +1,4 @@
-import { VehicleMode, WeatherMode } from './types';
+import { EngineSoundMode, VehicleMode, WeatherMode } from './types';
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -168,11 +168,15 @@ export class SoundEngine {
     throttle: number,
     weather: WeatherMode,
     active: boolean,
-    isRefueling = false
+    isRefueling = false,
+    soundProfile?: { mode: EngineSoundMode; pitchMul: number; boost?: boolean }
   ): void {
     if (!this.initialized || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const clampedSpeed = Math.max(0, Math.min(1.4, speedRatio));
+    const clampedSpeed = Math.max(0, Math.min(1.55, speedRatio));
+    const sMode = soundProfile?.mode ?? 'v8_twin';
+    const pitchMul = soundProfile?.pitchMul ?? 1.0;
+    const boostMul = soundProfile?.boost ? 1.18 : 1.0;
 
     if (!active) {
       this.driveGain?.gain.setTargetAtTime(0, now, 0.12);
@@ -185,24 +189,36 @@ export class SoundEngine {
     }
 
     if (this.driveOsc1 && this.driveOsc2 && this.driveGain) {
-      const baseFreq = 68 + clampedSpeed * 280 + throttle * 45;
-      this.driveOsc1.frequency.setTargetAtTime(baseFreq, now, 0.08);
-      this.driveOsc2.frequency.setTargetAtTime(baseFreq * 2.02, now, 0.08);
+      const baseFreq = (64 + clampedSpeed * 270 + throttle * 46) * pitchMul * boostMul;
+      const harmonicRatio =
+        sMode === 'f1_v10'
+          ? 2.5
+          : sMode === 'electric_arc'
+          ? 3.0
+          : sMode === 'v12_luxury'
+          ? 1.5
+          : 2.02;
+      this.driveOsc1.frequency.setTargetAtTime(baseFreq, now, 0.07);
+      this.driveOsc2.frequency.setTargetAtTime(baseFreq * harmonicRatio, now, 0.07);
+
+      const soundGainScale =
+        sMode === 'v12_luxury' ? 0.55 : sMode === 'electric_arc' ? 0.72 : sMode === 'f1_v10' ? 1.12 : 1.0;
       const targetDrive =
-        mode === 'drive'
-          ? 0.03 + clampedSpeed * 0.09 + throttle * 0.035
-          : 0.02 + clampedSpeed * 0.05;
-      this.driveGain.gain.setTargetAtTime(targetDrive, now, 0.1);
+        (mode === 'drive'
+          ? 0.028 + clampedSpeed * 0.088 + throttle * 0.036
+          : 0.018 + clampedSpeed * 0.048) * soundGainScale;
+      this.driveGain.gain.setTargetAtTime(targetDrive, now, 0.09);
     }
 
     if (this.flightFilter && this.flightGain && this.flightSubOsc && this.flightSubGain) {
       const airMix = mode === 'drive' ? 0 : mode === 'hover' ? 0.65 : 1.0;
-      const targetTurbine = airMix * (0.09 + clampedSpeed * 0.12 + throttle * 0.06);
-      const targetCutoff = 220 + clampedSpeed * 680 + throttle * 200;
+      const luxuryScale = sMode === 'v12_luxury' ? 0.62 : 1.0;
+      const targetTurbine = airMix * (0.085 + clampedSpeed * 0.12 + throttle * 0.06) * luxuryScale;
+      const targetCutoff = (220 + clampedSpeed * 680 + throttle * 200) * (sMode === 'electric_arc' ? 1.3 : 1.0);
       this.flightFilter.frequency.setTargetAtTime(targetCutoff, now, 0.1);
       this.flightGain.gain.setTargetAtTime(targetTurbine, now, 0.12);
-      this.flightSubOsc.frequency.setTargetAtTime(52 + clampedSpeed * 42, now, 0.12);
-      this.flightSubGain.gain.setTargetAtTime(airMix * 0.075, now, 0.12);
+      this.flightSubOsc.frequency.setTargetAtTime((52 + clampedSpeed * 42) * Math.max(0.75, pitchMul * 0.8), now, 0.12);
+      this.flightSubGain.gain.setTargetAtTime(airMix * 0.075 * luxuryScale, now, 0.12);
     }
 
     if (this.pumpGain && this.pumpOsc) {
@@ -240,6 +256,27 @@ export class SoundEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.45);
+  }
+
+  public playVehicleSwap(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    [320, 640, 960].forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const t = now + idx * 0.045;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.45, t + 0.2);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.1, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
   }
 
   public playCheckpoint(isFinal = false): void {
@@ -542,12 +579,125 @@ export class SoundEngine {
     });
   }
 
+  private chantGain: GainNode | null = null;
+  private chantOscA: OscillatorNode | null = null;
+  private chantOscB: OscillatorNode | null = null;
+  private chantLfo: OscillatorNode | null = null;
+  private chantLfoGain: GainNode | null = null;
+
+  public playCrowdRoar(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 2.1);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.7;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(980, now + 0.5);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 2.0);
+    bp.Q.value = 1.2;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.25);
+    gain.gain.setValueAtTime(0.13, now + 1.1);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.05);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 2.1);
+  }
+
+  public playFirework(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.55);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.14));
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 750;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.55);
+  }
+
+  public setProtestChantLevel(level: number): void {
+    if (!this.initialized || !this.ctx || !this.masterGain) return;
+    const clamped = this.muted ? 0 : Math.max(0, Math.min(1, level));
+    if (!this.chantGain && clamped > 0.02) {
+      this.chantGain = this.ctx.createGain();
+      this.chantGain.gain.value = 0.0001;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 260;
+      bp.Q.value = 2.4;
+
+      this.chantOscA = this.ctx.createOscillator();
+      this.chantOscA.type = 'sawtooth';
+      this.chantOscA.frequency.value = 148;
+
+      this.chantOscB = this.ctx.createOscillator();
+      this.chantOscB.type = 'triangle';
+      this.chantOscB.frequency.value = 221;
+
+      this.chantLfo = this.ctx.createOscillator();
+      this.chantLfo.type = 'sine';
+      this.chantLfo.frequency.value = 2.4; // rhythmic slogan chant cadence
+      this.chantLfoGain = this.ctx.createGain();
+      this.chantLfoGain.gain.value = 0.032;
+
+      this.chantOscA.connect(bp);
+      this.chantOscB.connect(bp);
+      bp.connect(this.chantGain);
+      this.chantLfo.connect(this.chantLfoGain);
+      this.chantLfoGain.connect(this.chantGain.gain);
+      this.chantGain.connect(this.masterGain);
+
+      this.chantOscA.start();
+      this.chantOscB.start();
+      this.chantLfo.start();
+    }
+    if (this.chantGain) {
+      const target = clamped * 0.045;
+      this.chantGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.14);
+    }
+  }
+
   public setVolume(vol: number): void {
     if (!this.masterGain || this.muted) return;
     this.masterGain.gain.value = Math.max(0, Math.min(1, vol)) * 0.55;
   }
 
   public dispose(): void {
+    try {
+      this.chantOscA?.stop();
+      this.chantOscB?.stop();
+      this.chantLfo?.stop();
+    } catch {
+      // already stopped
+    }
+    this.chantGain = null;
+    this.chantOscA = null;
+    this.chantOscB = null;
+    this.chantLfo = null;
+    this.chantLfoGain = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

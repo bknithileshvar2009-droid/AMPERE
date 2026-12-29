@@ -171,11 +171,22 @@ function createRoadTextures(anisotropy: number) {
   ctx.fillRect(w / 2 - 11, 0, 7, h);
   ctx.fillRect(w / 2 + 4, 0, 7, h);
 
-  // Dashed lane dividers
+  // Dashed lane dividers & retroreflective cat's-eye road studs
   ctx.fillStyle = 'rgba(220,226,234,0.9)';
   for (let y = 16; y < h; y += 96) {
     ctx.fillRect(w * 0.25 - 3, y, 6, 48);
     ctx.fillRect(w * 0.75 - 3, y, 6, 48);
+    // Center amber cat's-eye studs & crisp white lane studs
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(w * 0.5 - 3, y + 6, 6, 6);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(w * 0.25 - 2, y + 68, 4, 5);
+    ctx.fillRect(w * 0.75 - 2, y + 68, 4, 5);
+    ctx.fillStyle = 'rgba(220,226,234,0.9)';
+    rctx.fillStyle = '#383838';
+    rctx.fillRect(w * 0.5 - 3, y + 6, 6, 6);
+    bctx.fillStyle = '#d4d4d4';
+    bctx.fillRect(w * 0.5 - 3, y + 6, 6, 6);
   }
 
   return {
@@ -570,7 +581,7 @@ function buildPriceBoardTexture(
     ctx.fillStyle = r.color;
     ctx.font = '700 30px Oxanium, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`$${r.price}`, 228, y + 40);
+    ctx.fillText(r.price, 228, y + 40);
   });
 
   return configureTex(c, anisotropy, true, 1, 1, THREE.ClampToEdgeWrapping);
@@ -701,11 +712,11 @@ function createBuildingFacade(
 
       if (rand() < litChance) {
         const colHex = warmPalette[Math.floor(rand() * warmPalette.length)];
-        const intensity = 0.48 + rand() * 0.52;
+        const intensity = 0.56 + rand() * 0.44;
         const ec = new THREE.Color(colHex).multiplyScalar(intensity);
         ectx.fillStyle = `#${ec.getHexString()}`;
         ectx.fillRect(x + 1, y + 1, ww * 0.48 - 1, wh - 2);
-        if (rand() > 0.25) {
+        if (rand() > 0.22) {
           ectx.fillRect(x + ww * 0.51, y + 1, ww * 0.48 - 1, wh - 2);
         }
       }

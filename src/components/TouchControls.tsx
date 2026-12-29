@@ -82,6 +82,8 @@ export function TouchControls({
   const [liftDown, setLiftDown] = useState(false);
   const [descendDown, setDescendDown] = useState(false);
   const [boostDown, setBoostDown] = useState(false);
+  const [jumpDown, setJumpDown] = useState(false);
+  const [sprintDown, setSprintDown] = useState(false);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -167,9 +169,12 @@ export function TouchControls({
   };
 
   return (
-    <div ref={rootRef} className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-4 pb-3 sm:px-6 sm:pb-4">
-      {/* Left side: Joystick / Steering Wheel / Arrow Controls */}
-      <div className="pointer-events-auto flex items-end gap-2.5">
+    <div
+      ref={rootRef}
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-2.5 sm:px-6 sm:pb-4"
+    >
+      {/* Left side: Glassmorphic Joystick / Steering Wheel / Arrow Pills */}
+      <div className="pointer-events-auto flex items-end gap-2 shrink-0">
         {steeringStyle === 'arrows' && !isWalking ? (
           <div className="flex items-center gap-2">
             <button
@@ -188,14 +193,14 @@ export function TouchControls({
                 setLeftDown(false);
                 onSteer(0);
               }}
-              className="flex items-center justify-center w-16 h-16 rounded-2xl border border-white/25 text-white"
+              className="glass-pill flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-white/25 text-white"
               style={{
-                backgroundColor: leftDown ? 'rgba(56, 189, 248, 0.72)' : 'rgba(8, 12, 20, 0.7)',
+                backgroundColor: leftDown ? 'rgba(56, 189, 248, 0.58)' : 'rgba(10, 16, 28, 0.44)',
                 touchAction: 'none',
               }}
               aria-label="Steer left"
             >
-              <ArrowLeft className="w-7 h-7" />
+              <ArrowLeft className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>
             <button
               type="button"
@@ -213,14 +218,14 @@ export function TouchControls({
                 setRightDown(false);
                 onSteer(0);
               }}
-              className="flex items-center justify-center w-16 h-16 rounded-2xl border border-white/25 text-white"
+              className="glass-pill flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-white/25 text-white"
               style={{
-                backgroundColor: rightDown ? 'rgba(56, 189, 248, 0.72)' : 'rgba(8, 12, 20, 0.7)',
+                backgroundColor: rightDown ? 'rgba(56, 189, 248, 0.58)' : 'rgba(10, 16, 28, 0.44)',
                 touchAction: 'none',
               }}
               aria-label="Steer right"
             >
-              <ArrowRight className="w-7 h-7" />
+              <ArrowRight className="w-6 h-6 sm:w-7 sm:h-7" />
             </button>
           </div>
         ) : steeringStyle === 'wheel' && !isWalking ? (
@@ -229,18 +234,16 @@ export function TouchControls({
             onPointerMove={handleWheelMove}
             onPointerUp={handleWheelEnd}
             onPointerCancel={handleWheelEnd}
-            className="relative flex items-center justify-center rounded-full border border-white/25"
+            className="glass-pill relative flex items-center justify-center rounded-full border border-white/25 w-[104px] h-[104px] sm:w-[120px] sm:h-[120px]"
             style={{
-              width: 124,
-              height: 124,
-              backgroundColor: 'rgba(8, 12, 20, 0.56)',
+              backgroundColor: 'rgba(10, 16, 28, 0.42)',
               touchAction: 'none',
             }}
             aria-label="Steering wheel"
           >
             <svg
               viewBox="0 0 100 100"
-              className="w-28 h-28 pointer-events-none"
+              className="w-24 h-24 sm:w-28 sm:h-28 pointer-events-none"
               style={{ transform: `rotate(${wheelDeg}deg)` }}
             >
               <circle cx="50" cy="50" r="41" fill="none" stroke="#e2e8f0" strokeWidth="9" />
@@ -257,22 +260,20 @@ export function TouchControls({
             onPointerMove={handleJoyMove}
             onPointerUp={handleJoyEnd}
             onPointerCancel={handleJoyEnd}
-            className="relative flex items-center justify-center rounded-full border border-white/25"
+            className="glass-pill relative flex items-center justify-center rounded-full border border-white/25 w-[102px] h-[102px] sm:w-[116px] sm:h-[116px]"
             style={{
-              width: 118,
-              height: 118,
-              backgroundColor: 'rgba(8, 12, 20, 0.62)',
+              backgroundColor: 'rgba(10, 16, 28, 0.44)',
               touchAction: 'none',
             }}
             aria-label="Steering joystick"
           >
-            <div className="absolute inset-3 rounded-full border border-white/10 pointer-events-none" />
+            <div className="absolute inset-3 rounded-full border border-white/15 pointer-events-none" />
             <div
-              className="rounded-full border border-sky-300/70 pointer-events-none"
+              className="rounded-full border border-sky-300/75 pointer-events-none"
               style={{
-                width: 48,
-                height: 48,
-                backgroundColor: 'rgba(56, 189, 248, 0.3)',
+                width: 44,
+                height: 44,
+                backgroundColor: 'rgba(56, 189, 248, 0.34)',
                 transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
               }}
             />
@@ -280,16 +281,16 @@ export function TouchControls({
         )}
       </div>
 
-      {/* Right side: Simulator Controls or streamlined Walking Controls */}
+      {/* Right side: Semi-transparent glassmorphic pill action & pedal controls */}
       {isWalking ? (
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <div className="flex items-center gap-1.5">
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap justify-end items-center gap-1.5">
             {onOpenMap && (
               <button
                 type="button"
                 onClick={onOpenMap}
-                className="flex items-center gap-1 px-2.5 min-h-[38px] rounded-xl border border-white/20 text-[10px] font-display font-semibold text-slate-100 whitespace-nowrap"
-                style={{ backgroundColor: 'rgba(10, 16, 26, 0.82)' }}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[34px] rounded-full border border-white/25 text-[10px] font-display font-semibold text-slate-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(10, 18, 30, 0.48)' }}
               >
                 <MapIcon className="w-3.5 h-3.5 text-sky-300" />
                 <span>MAP</span>
@@ -299,8 +300,8 @@ export function TouchControls({
               <button
                 type="button"
                 onClick={onOpenJobs}
-                className="flex items-center gap-1 px-2.5 min-h-[38px] rounded-xl border border-teal-400/45 text-[10px] font-display font-semibold text-teal-100 whitespace-nowrap"
-                style={{ backgroundColor: 'rgba(8, 36, 38, 0.84)' }}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[34px] rounded-full border border-teal-300/45 text-[10px] font-display font-semibold text-teal-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(8, 42, 44, 0.52)' }}
               >
                 <Briefcase className="w-3.5 h-3.5 text-teal-300" />
                 <span>JOBS</span>
@@ -310,8 +311,8 @@ export function TouchControls({
               <button
                 type="button"
                 onClick={onInteract}
-                className="flex items-center gap-1 px-3 min-h-[38px] rounded-xl border border-amber-400/60 text-[10px] font-display font-bold text-amber-100 whitespace-nowrap"
-                style={{ backgroundColor: 'rgba(120, 62, 6, 0.88)' }}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[34px] rounded-full border border-amber-300/60 text-[10px] font-display font-bold text-amber-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(120, 62, 6, 0.58)' }}
               >
                 <Hand className="w-3.5 h-3.5 text-amber-300" />
                 <span>USE</span>
@@ -321,373 +322,421 @@ export function TouchControls({
               <button
                 type="button"
                 onClick={onExitEnter}
-                className="flex items-center gap-1 px-3 min-h-[38px] rounded-xl border border-emerald-400/60 text-[10px] font-display font-bold text-emerald-100 whitespace-nowrap"
-                style={{ backgroundColor: 'rgba(6, 58, 42, 0.86)' }}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[34px] rounded-full border border-emerald-300/55 text-[10px] font-display font-bold text-emerald-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(6, 62, 44, 0.55)' }}
               >
                 <DoorOpen className="w-3.5 h-3.5 text-emerald-300" />
                 <span>ENTER</span>
               </button>
             )}
           </div>
-          <div className="flex items-end gap-2">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setRevDown(true);
-              onReverse(1);
-            }}
-            onPointerUp={() => {
-              setRevDown(false);
-              onReverse(0);
-            }}
-            onPointerCancel={() => {
-              setRevDown(false);
-              onReverse(0);
-            }}
-            className="flex items-center justify-center w-16 h-16 rounded-2xl border border-slate-400/40 text-xs font-display font-semibold text-slate-100"
-            style={{
-              backgroundColor: revDown ? 'rgba(100, 116, 139, 0.85)' : 'rgba(18, 24, 36, 0.78)',
-            }}
-          >
-            BACK
-          </button>
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDriveDown(true);
-              onThrottle(1);
-            }}
-            onPointerUp={() => {
-              setDriveDown(false);
-              onThrottle(0);
-            }}
-            onPointerCancel={() => {
-              setDriveDown(false);
-              onThrottle(0);
-            }}
-            className="flex items-center justify-center w-20 h-20 rounded-2xl border border-emerald-400/60 text-xs font-display font-bold tracking-wide text-emerald-50"
-            style={{
-              backgroundColor: driveDown ? 'rgba(16, 185, 129, 0.88)' : 'rgba(6, 58, 42, 0.82)',
-            }}
-          >
-            WALK
-          </button>
+          <div className="flex items-end gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setSprintDown(true);
+                onBoost(true);
+              }}
+              onPointerUp={() => {
+                setSprintDown(false);
+                onBoost(false);
+              }}
+              onPointerCancel={() => {
+                setSprintDown(false);
+                onBoost(false);
+              }}
+              className="glass-pill flex flex-col items-center justify-center w-12 h-14 sm:w-14 sm:h-16 rounded-full border border-amber-300/55 text-[10px] font-display font-bold text-amber-100"
+              style={{
+                backgroundColor: sprintDown ? 'rgba(217, 119, 6, 0.78)' : 'rgba(92, 48, 8, 0.48)',
+              }}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>RUN</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setJumpDown(true);
+                onAltitude(1);
+              }}
+              onPointerUp={() => {
+                setJumpDown(false);
+                onAltitude(0);
+              }}
+              onPointerCancel={() => {
+                setJumpDown(false);
+                onAltitude(0);
+              }}
+              className="glass-pill flex flex-col items-center justify-center w-12 h-14 sm:w-14 sm:h-16 rounded-full border border-sky-300/60 text-[10px] font-display font-bold text-sky-100"
+              style={{
+                backgroundColor: jumpDown ? 'rgba(14, 165, 233, 0.75)' : 'rgba(8, 52, 82, 0.48)',
+              }}
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+              <span>JUMP</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setRevDown(true);
+                onReverse(1);
+              }}
+              onPointerUp={() => {
+                setRevDown(false);
+                onReverse(0);
+              }}
+              onPointerCancel={() => {
+                setRevDown(false);
+                onReverse(0);
+              }}
+              className="glass-pill flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-slate-300/35 text-xs font-display font-semibold text-slate-100"
+              style={{
+                backgroundColor: revDown ? 'rgba(100, 116, 139, 0.72)' : 'rgba(16, 24, 38, 0.48)',
+              }}
+            >
+              BACK
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDriveDown(true);
+                onThrottle(1);
+              }}
+              onPointerUp={() => {
+                setDriveDown(false);
+                onThrottle(0);
+              }}
+              onPointerCancel={() => {
+                setDriveDown(false);
+                onThrottle(0);
+              }}
+              className="glass-pill flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-emerald-300/55 text-xs font-display font-bold tracking-wide text-emerald-50"
+              style={{
+                backgroundColor: driveDown ? 'rgba(16, 185, 129, 0.74)' : 'rgba(6, 62, 44, 0.52)',
+              }}
+            >
+              WALK
+            </button>
           </div>
         </div>
       ) : (
-      <div className="pointer-events-auto flex flex-col items-end gap-2">
-        {/* Top quick-action row: ENGINE, EXIT, INTERACT, MAP, JOBS */}
-        <div className="flex flex-wrap justify-end items-center gap-1.5">
-          {onOpenMap && (
-            <button
-              type="button"
-              onClick={onOpenMap}
-              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-white/20 text-[10px] font-display font-semibold text-slate-100 whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(10, 16, 26, 0.8)' }}
-            >
-              <MapIcon className="w-3 h-3 text-sky-300" />
-              <span>MAP</span>
-            </button>
-          )}
-          {onOpenJobs && (
-            <button
-              type="button"
-              onClick={onOpenJobs}
-              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-teal-400/45 text-[10px] font-display font-semibold text-teal-100 whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(8, 36, 38, 0.82)' }}
-            >
-              <Briefcase className="w-3 h-3 text-teal-300" />
-              <span>JOBS</span>
-            </button>
-          )}
-          {onToggleEngine && (
-            <button
-              type="button"
-              onClick={onToggleEngine}
-              className={`flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-bold whitespace-nowrap ${
-                engineOn
-                  ? 'border-emerald-400/60 text-emerald-100'
-                  : 'border-rose-400/60 text-rose-100'
-              }`}
-              style={{
-                backgroundColor: engineOn
-                  ? 'rgba(6, 58, 42, 0.84)'
-                  : 'rgba(68, 16, 24, 0.84)',
-              }}
-            >
-              <Power className="w-3 h-3" />
-              <span>{engineOn ? 'ENG ON' : 'ENG OFF'}</span>
-            </button>
-          )}
-          {onInteract && interactLabel && (
-            <button
-              type="button"
-              onClick={onInteract}
-              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-amber-400/60 text-[10px] font-display font-bold text-amber-100 whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(120, 62, 6, 0.88)' }}
-            >
-              <Hand className="w-3 h-3 text-amber-300" />
-              <span>USE</span>
-            </button>
-          )}
-          {onExitEnter && (
-            <button
-              type="button"
-              onClick={onExitEnter}
-              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-sky-400/55 text-[10px] font-display font-bold text-sky-100 whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(10, 34, 62, 0.84)' }}
-            >
-              <DoorOpen className="w-3 h-3 text-sky-300" />
-              <span>EXIT</span>
-            </button>
-          )}
-        </div>
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2">
+          {/* Top quick-action glassmorphic pills */}
+          <div className="flex flex-wrap justify-end items-center gap-1.5">
+            {onOpenMap && (
+              <button
+                type="button"
+                onClick={onOpenMap}
+                className="glass-pill flex items-center gap-1 px-2.5 min-h-[32px] rounded-full border border-white/25 text-[10px] font-display font-semibold text-slate-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(10, 18, 30, 0.46)' }}
+              >
+                <MapIcon className="w-3 h-3 text-sky-300" />
+                <span>MAP</span>
+              </button>
+            )}
+            {onOpenJobs && (
+              <button
+                type="button"
+                onClick={onOpenJobs}
+                className="glass-pill flex items-center gap-1 px-2.5 min-h-[32px] rounded-full border border-teal-300/45 text-[10px] font-display font-semibold text-teal-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(8, 42, 44, 0.48)' }}
+              >
+                <Briefcase className="w-3 h-3 text-teal-300" />
+                <span>JOBS</span>
+              </button>
+            )}
+            {onToggleEngine && (
+              <button
+                type="button"
+                onClick={onToggleEngine}
+                className={`glass-pill flex items-center gap-1 px-2.5 min-h-[32px] rounded-full border text-[10px] font-display font-bold whitespace-nowrap ${
+                  engineOn
+                    ? 'border-emerald-300/55 text-emerald-100'
+                    : 'border-rose-300/55 text-rose-100'
+                }`}
+                style={{
+                  backgroundColor: engineOn
+                    ? 'rgba(6, 62, 44, 0.5)'
+                    : 'rgba(72, 16, 24, 0.54)',
+                }}
+              >
+                <Power className="w-3 h-3" />
+                <span>{engineOn ? 'ENG ON' : 'ENG OFF'}</span>
+              </button>
+            )}
+            {onInteract && interactLabel && (
+              <button
+                type="button"
+                onClick={onInteract}
+                className="glass-pill flex items-center gap-1 px-2.5 min-h-[32px] rounded-full border border-amber-300/60 text-[10px] font-display font-bold text-amber-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(120, 62, 6, 0.58)' }}
+              >
+                <Hand className="w-3 h-3 text-amber-300" />
+                <span>USE</span>
+              </button>
+            )}
+            {onExitEnter && (
+              <button
+                type="button"
+                onClick={onExitEnter}
+                className="glass-pill flex items-center gap-1 px-2.5 min-h-[32px] rounded-full border border-sky-300/55 text-[10px] font-display font-bold text-sky-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(10, 38, 68, 0.5)' }}
+              >
+                <DoorOpen className="w-3 h-3 text-sky-300" />
+                <span>EXIT</span>
+              </button>
+            )}
+          </div>
 
-        {/* Upper utility row */}
-        <div className="flex items-center gap-2">
-          {onHandbrake && mode === 'drive' && (
+          {/* Upper utility pill row */}
+          <div className="flex flex-wrap justify-end items-center gap-1.5">
+            {onHandbrake && mode === 'drive' && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setHbDown(true);
+                  onHandbrake(true);
+                }}
+                onPointerUp={() => {
+                  setHbDown(false);
+                  onHandbrake(false);
+                }}
+                onPointerCancel={() => {
+                  setHbDown(false);
+                  onHandbrake(false);
+                }}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[36px] rounded-full border border-rose-300/55 text-[11px] font-display font-bold text-rose-100 whitespace-nowrap"
+                style={{
+                  backgroundColor: hbDown ? 'rgba(225, 29, 72, 0.78)' : 'rgba(62, 14, 28, 0.48)',
+                }}
+              >
+                <span>HB</span>
+              </button>
+            )}
+            {onHorn && (
+              <button
+                type="button"
+                onClick={onHorn}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[36px] rounded-full border border-amber-300/50 text-[11px] font-display font-semibold text-amber-100 active:scale-95 transition-transform whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(66, 38, 8, 0.48)' }}
+              >
+                <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+                <span>HORN</span>
+              </button>
+            )}
             <button
               type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setHbDown(true);
-                onHandbrake(true);
-              }}
-              onPointerUp={() => {
-                setHbDown(false);
-                onHandbrake(false);
-              }}
-              onPointerCancel={() => {
-                setHbDown(false);
-                onHandbrake(false);
-              }}
-              className="flex items-center gap-1 px-2.5 min-h-[42px] rounded-xl border border-rose-400/55 text-xs font-display font-bold text-rose-100 whitespace-nowrap"
-              style={{
-                backgroundColor: hbDown ? 'rgba(225, 29, 72, 0.9)' : 'rgba(54, 12, 24, 0.82)',
-              }}
+              onClick={onSwitchCamera}
+              className="glass-pill flex items-center gap-1 px-3 min-h-[36px] rounded-full border border-white/25 text-[11px] font-display font-semibold text-slate-100 active:scale-95 transition-transform whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(10, 18, 30, 0.46)' }}
             >
-              <span>HB</span>
+              <Camera className="w-3.5 h-3.5 text-sky-300" />
+              <span>CAM</span>
             </button>
-          )}
-          {onHorn && (
+
             <button
               type="button"
-              onClick={onHorn}
-              className="flex items-center gap-1 px-2.5 min-h-[42px] rounded-xl border border-amber-400/50 text-xs font-display font-semibold text-amber-100 active:scale-95 transition-transform whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(62, 34, 6, 0.8)' }}
+              onClick={onSwitchMode}
+              className="glass-pill flex items-center gap-1 px-3 min-h-[36px] rounded-full border border-white/25 text-[11px] font-display font-semibold text-slate-100 active:scale-95 transition-transform whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(10, 18, 30, 0.46)' }}
             >
-              <Volume2 className="w-3.5 h-3.5 text-amber-300" />
-              <span>HORN</span>
+              <Repeat className="w-3.5 h-3.5 text-sky-400" />
+              <span>{mode === 'drive' ? 'DRIVE' : mode === 'hover' ? 'HOVER' : 'FLY'}</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onSwitchCamera}
-            className="flex items-center gap-1.5 px-3 min-h-[42px] rounded-xl border border-white/20 text-xs font-display font-semibold text-slate-100 active:scale-95 transition-transform whitespace-nowrap"
-            style={{ backgroundColor: 'rgba(10, 16, 26, 0.78)' }}
-          >
-            <Camera className="w-3.5 h-3.5 text-sky-300" />
-            <span>CAM</span>
-          </button>
 
-          <button
-            type="button"
-            onClick={onSwitchMode}
-            className="flex items-center gap-1.5 px-3 min-h-[42px] rounded-xl border border-white/20 text-xs font-display font-semibold text-slate-100 active:scale-95 transition-transform whitespace-nowrap"
-            style={{ backgroundColor: 'rgba(10, 16, 26, 0.78)' }}
-          >
-            <Repeat className="w-3.5 h-3.5 text-sky-400" />
-            <span>{mode === 'drive' ? 'DRIVE' : mode === 'hover' ? 'HOVER' : 'FLY'}</span>
-          </button>
+            {mode !== 'drive' && (
+              <button
+                type="button"
+                onClick={onLand}
+                className="glass-pill flex items-center gap-1 px-3 min-h-[36px] rounded-full border border-amber-300/55 text-[11px] font-display font-semibold text-amber-100 active:scale-95 transition-transform whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(146, 86, 6, 0.48)' }}
+              >
+                <PlaneLanding className="w-3.5 h-3.5" />
+                <span>LAND</span>
+              </button>
+            )}
 
-          {mode !== 'drive' && (
-            <button
-              type="button"
-              onClick={onLand}
-              className="flex items-center gap-1.5 px-3 min-h-[42px] rounded-xl border border-amber-400/50 text-xs font-display font-semibold text-amber-100 active:scale-95 transition-transform whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(146, 86, 6, 0.78)' }}
-            >
-              <PlaneLanding className="w-3.5 h-3.5" />
-              <span>LAND</span>
-            </button>
-          )}
-
-          {/* BOOST button */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setBoostDown(true);
-              onBoost(true);
-            }}
-            onPointerUp={() => {
-              setBoostDown(false);
-              onBoost(false);
-            }}
-            onPointerCancel={() => {
-              setBoostDown(false);
-              onBoost(false);
-            }}
-            className="flex items-center gap-1 px-3.5 min-h-[42px] rounded-xl border border-amber-400/60 text-xs font-display font-bold tracking-wider text-amber-100"
-            style={{
-              backgroundColor: boostDown
-                ? 'rgba(217, 119, 6, 0.9)'
-                : 'rgba(92, 48, 8, 0.78)',
-            }}
-          >
-            <Flame className="w-3.5 h-3.5" />
-            <span>BOOST</span>
-          </button>
-        </div>
-
-        {/* Main primary pedals & altitude row */}
-        <div className="flex items-end gap-2">
-          {/* DESCEND button (shown when airborne) */}
-          {mode !== 'drive' && (
+            {/* BOOST pill */}
             <button
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
                 e.currentTarget.setPointerCapture(e.pointerId);
-                setDescendDown(true);
-                onAltitude(-1);
+                setBoostDown(true);
+                onBoost(true);
               }}
               onPointerUp={() => {
-                setDescendDown(false);
+                setBoostDown(false);
+                onBoost(false);
+              }}
+              onPointerCancel={() => {
+                setBoostDown(false);
+                onBoost(false);
+              }}
+              className="glass-pill flex items-center gap-1 px-3.5 min-h-[36px] rounded-full border border-amber-300/60 text-[11px] font-display font-bold tracking-wider text-amber-100"
+              style={{
+                backgroundColor: boostDown
+                  ? 'rgba(217, 119, 6, 0.78)'
+                  : 'rgba(92, 48, 8, 0.48)',
+              }}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>BOOST</span>
+            </button>
+          </div>
+
+          {/* Main primary pedals & altitude glassmorphic pills */}
+          <div className="flex items-end gap-1.5 sm:gap-2">
+            {/* DESCEND button (shown when airborne) */}
+            {mode !== 'drive' && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDescendDown(true);
+                  onAltitude(-1);
+                }}
+                onPointerUp={() => {
+                  setDescendDown(false);
+                  onAltitude(0);
+                }}
+                onPointerCancel={() => {
+                  setDescendDown(false);
+                  onAltitude(0);
+                }}
+                className="glass-pill flex flex-col items-center justify-center w-12 h-13 sm:w-14 sm:h-15 rounded-full border border-white/25 text-[10px] font-display font-semibold text-slate-100"
+                style={{
+                  backgroundColor: descendDown
+                    ? 'rgba(245, 158, 11, 0.58)'
+                    : 'rgba(10, 18, 30, 0.46)',
+                }}
+              >
+                <ArrowDown className="w-4 h-4" />
+                <span>DOWN</span>
+              </button>
+            )}
+
+            {/* LIFT pill */}
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setLiftDown(true);
+                onAltitude(1);
+              }}
+              onPointerUp={() => {
+                setLiftDown(false);
                 onAltitude(0);
               }}
               onPointerCancel={() => {
-                setDescendDown(false);
+                setLiftDown(false);
                 onAltitude(0);
               }}
-              className="flex flex-col items-center justify-center w-14 h-16 rounded-2xl border border-white/20 text-[10px] font-display font-semibold text-slate-100"
+              className="glass-pill flex flex-col items-center justify-center w-13 h-13 sm:w-15 sm:h-15 rounded-full border border-sky-300/60 text-[10px] sm:text-xs font-display font-bold text-sky-100"
               style={{
-                backgroundColor: descendDown
-                  ? 'rgba(245, 158, 11, 0.65)'
-                  : 'rgba(10, 16, 26, 0.78)',
+                backgroundColor: liftDown
+                  ? 'rgba(14, 165, 233, 0.72)'
+                  : 'rgba(8, 52, 82, 0.48)',
               }}
             >
-              <ArrowDown className="w-4 h-4 mb-0.5" />
-              <span>DOWN</span>
+              <ArrowUp className="w-4 h-4" />
+              <span>LIFT</span>
             </button>
-          )}
 
-          {/* LIFT button (ascends & initiates takeoff smoothly) */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setLiftDown(true);
-              onAltitude(1);
-            }}
-            onPointerUp={() => {
-              setLiftDown(false);
-              onAltitude(0);
-            }}
-            onPointerCancel={() => {
-              setLiftDown(false);
-              onAltitude(0);
-            }}
-            className="flex flex-col items-center justify-center w-16 h-16 rounded-2xl border border-sky-400/60 text-xs font-display font-bold text-sky-100"
-            style={{
-              backgroundColor: liftDown
-                ? 'rgba(14, 165, 233, 0.85)'
-                : 'rgba(8, 52, 82, 0.78)',
-            }}
-          >
-            <ArrowUp className="w-4 h-4 mb-0.5" />
-            <span>LIFT</span>
-          </button>
+            {/* REV pill */}
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setRevDown(true);
+                onReverse(1);
+              }}
+              onPointerUp={() => {
+                setRevDown(false);
+                onReverse(0);
+              }}
+              onPointerCancel={() => {
+                setRevDown(false);
+                onReverse(0);
+              }}
+              className="glass-pill flex items-center justify-center w-12 h-13 sm:w-15 sm:h-15 rounded-full border border-slate-300/35 text-[11px] sm:text-xs font-display font-semibold text-slate-100"
+              style={{
+                backgroundColor: revDown
+                  ? 'rgba(100, 116, 139, 0.72)'
+                  : 'rgba(18, 24, 36, 0.46)',
+              }}
+            >
+              REV
+            </button>
 
-          {/* REV button */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setRevDown(true);
-              onReverse(1);
-            }}
-            onPointerUp={() => {
-              setRevDown(false);
-              onReverse(0);
-            }}
-            onPointerCancel={() => {
-              setRevDown(false);
-              onReverse(0);
-            }}
-            className="flex items-center justify-center w-15 h-16 rounded-2xl border border-slate-400/40 text-xs font-display font-semibold text-slate-100"
-            style={{
-              backgroundColor: revDown
-                ? 'rgba(100, 116, 139, 0.85)'
-                : 'rgba(18, 24, 36, 0.78)',
-            }}
-          >
-            REV
-          </button>
+            {/* BRAKE pill */}
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setBrakeDown(true);
+                onBrake(1);
+              }}
+              onPointerUp={() => {
+                setBrakeDown(false);
+                onBrake(0);
+              }}
+              onPointerCancel={() => {
+                setBrakeDown(false);
+                onBrake(0);
+              }}
+              className="glass-pill flex items-center justify-center w-14 h-13 sm:w-16 sm:h-15 rounded-full border border-rose-300/50 text-[11px] sm:text-xs font-display font-bold text-rose-100"
+              style={{
+                backgroundColor: brakeDown
+                  ? 'rgba(225, 29, 72, 0.74)'
+                  : 'rgba(60, 14, 26, 0.48)',
+              }}
+            >
+              BRAKE
+            </button>
 
-          {/* BRAKE button */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setBrakeDown(true);
-              onBrake(1);
-            }}
-            onPointerUp={() => {
-              setBrakeDown(false);
-              onBrake(0);
-            }}
-            onPointerCancel={() => {
-              setBrakeDown(false);
-              onBrake(0);
-            }}
-            className="flex items-center justify-center w-16 h-16 rounded-2xl border border-rose-400/50 text-xs font-display font-bold text-rose-100"
-            style={{
-              backgroundColor: brakeDown
-                ? 'rgba(225, 29, 72, 0.88)'
-                : 'rgba(54, 12, 24, 0.78)',
-            }}
-          >
-            BRAKE
-          </button>
-
-          {/* DRIVE / THRUST button */}
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDriveDown(true);
-              onThrottle(1);
-            }}
-            onPointerUp={() => {
-              setDriveDown(false);
-              onThrottle(0);
-            }}
-            onPointerCancel={() => {
-              setDriveDown(false);
-              onThrottle(0);
-            }}
-            className="flex items-center justify-center w-20 h-20 rounded-2xl border border-emerald-400/60 text-xs font-display font-bold tracking-wide text-emerald-50"
-            style={{
-              backgroundColor: driveDown
-                ? 'rgba(16, 185, 129, 0.88)'
-                : 'rgba(6, 58, 42, 0.8)',
-            }}
-          >
-            {mode === 'drive' ? 'DRIVE' : 'FLY'}
-          </button>
+            {/* DRIVE / FLY primary pill */}
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDriveDown(true);
+                onThrottle(1);
+              }}
+              onPointerUp={() => {
+                setDriveDown(false);
+                onThrottle(0);
+              }}
+              onPointerCancel={() => {
+                setDriveDown(false);
+                onThrottle(0);
+              }}
+              className="glass-pill flex items-center justify-center w-16 h-16 sm:w-19 sm:h-19 rounded-full border border-emerald-300/60 text-xs font-display font-bold tracking-wide text-emerald-50"
+              style={{
+                backgroundColor: driveDown
+                  ? 'rgba(16, 185, 129, 0.76)'
+                  : 'rgba(6, 62, 44, 0.5)',
+              }}
+            >
+              {mode === 'drive' ? 'DRIVE' : 'FLY'}
+            </button>
+          </div>
         </div>
-      </div>
       )}
     </div>
   );

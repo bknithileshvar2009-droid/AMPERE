@@ -4,6 +4,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {
+  loadSavedPlayerProfile,
+  PlayerIdentityProfile,
+  savePlayerProfile,
+} from '../components/PlayerIdentityModal';
 import { createAnimalSystem, AnimalSystem } from './animals';
 import { SoundEngine } from './audio';
 import { buildCity, CITY_LIMIT, CityWorld, ROAD_COORDS } from './city';
@@ -14,13 +19,7 @@ import {
   resolveDialogueChoice,
 } from './dialogue';
 import { createEnvironment, EnvironmentSystem } from './environment';
-import {
-  detectGlbRole,
-  disposeGlbCache,
-  GLB_MANIFEST,
-  loadGlbModel,
-  normalizeGlbClone,
-} from './glbLoader';
+import { disposeGlbCache } from './glbLoader';
 import { createGlbWorldProps, GlbWorldPropsSystem } from './glbWorldProps';
 import {
   COMPANION_DEFS,
@@ -38,7 +37,9 @@ import {
   VEHICLE_SPECS,
   WORLD_TRANSIT_MARKERS,
 } from './lifeSimData';
+import { createLiveEventsController, LiveEventsController } from './liveEvents';
 import { createCheckpointVisual, CheckpointVisual, MISSIONS } from './missions';
+import { createMultiplayerWorldSync, MultiplayerWorldController } from './multiplayer';
 import { MusicManager } from './music';
 import { createNpcSystem, NpcSystem } from './npcs';
 import {
@@ -46,6 +47,13 @@ import {
   createPetrolBunkSystem,
   PetrolBunkSystem,
 } from './petrolBunkSystem';
+import { createProtestSystem, ProtestController } from './protestSystem';
+import {
+  createShowroomsAndInteriors,
+  InteriorActionHit,
+  ShowroomDisplayHit,
+  ShowroomsAndInteriorsController,
+} from './showroomsAndInteriors';
 import { getSpeechSupport, speakNpcLine, stopSpeech, tryPlayDialogueMp3 } from './speech';
 import { clearSaveData, loadSaveData, persistSaveData } from './storage';
 import { createTextureLibrary, TextureLibrary } from './textures';
@@ -80,6 +88,7 @@ import {
   SaveData,
   ShoppingCategory,
   SteeringStyle,
+  TeslaVariant,
   UPGRADE_COSTS,
   VehicleCustomization,
   VehicleMode,
@@ -110,6 +119,7 @@ const _focusPos = new THREE.Vector3();
 const _worldQuat = new THREE.Quaternion();
 const _cockpitPos = new THREE.Vector3();
 const _cockpitFwd = new THREE.Vector3();
+const _ribbonColor = new THREE.Color();
 
 interface Particle {
   x: number;
@@ -120,6 +130,23 @@ interface Particle {
   vz: number;
   life: number;
   maxLife: number;
+  r: number;
+  g: number;
+  b: number;
+  gravity: number;
+  kind: 'spark' | 'subspark' | 'spray' | 'wash' | 'holo';
+  flickerSeed: number;
+  popped: boolean;
+}
+
+interface RibbonSample {
+  lx: number;
+  ly: number;
+  lz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  life: number;
 }
 
 export class SkylineEngine {
@@ -142,6 +169,10 @@ export class SkylineEngine {
   private animals!: AnimalSystem;
   private glbProps: GlbWorldPropsSystem | null = null;
   private petrolBunks: PetrolBunkSystem | null = null;
+  private showrooms: ShowroomsAndInteriorsController | null = null;
+  private liveEvents: LiveEventsController | null = null;
+  private protests: ProtestController | null = null;
+  private multiplayer: MultiplayerWorldController | null = null;
   private playerRig!: PlayerVehicleRig;
   private checkpointVisual!: CheckpointVisual;
   private sound = new SoundEngine();
@@ -291,6 +322,16 @@ export class SkylineEngine {
   private readonly petrolPricePerL = 102.63;
   private readonly dieselPricePerL = 94.24;
 
+  // Multiplayer Identity, Showrooms, Live Events, Protests & Walk Jump/Sprint State
+  private playerProfile: PlayerIdentityProfile | null = loadSavedPlayerProfile();
+  private nearShowroomHit: ShowroomDisplayHit | null = null;
+  private nearInteriorHit: InteriorActionHit | null = null;
+  private walkerVelY = 0;
+  private walkSprinting = false;
+  private protestEscalateCooldown = 0;
+  private vipAlertCooldown = 0;
+  private roadBlockZonesCache: Array<{ x: number; z: number; radius: number }> = [];
+
   // Input state
   private keys = new Set<string>();
   private control: ControlState = {
@@ -307,11 +348,30 @@ export class SkylineEngine {
     touchBoost: false,
   };
 
-  // Particle spark burst pool
+  // Particle pool (sparks, firecracker streaks, boost flames, hover plumes & wet spray)
   private particles: Particle[] = [];
   private particlePoints!: THREE.Points;
   private particlePosArr!: Float32Array;
-  private readonly maxParticles = 96;
+  private particleColorArr!: Float32Array;
+  private sparkLines!: THREE.LineSegments;
+  private sparkLinePosArr!: Float32Array;
+  private sparkLineColorArr!: Float32Array;
+  private readonly maxParticles = 360;
+  private trailEmitAccum = 0;
+
+  // Dynamic light-ribbon trail behind tail lightbar during boost/drift/high-speed flight
+  private readonly maxRibbonSamples = 36;
+  private ribbonHistory: RibbonSample[] = [];
+  private tailRibbonMesh!: THREE.Mesh;
+  private tailRibbonPosArr!: Float32Array;
+  private tailRibbonColorArr!: Float32Array;
+  private ribbonEmitAccum = 0;
+
+  // Holographic cyan vehicle-swap spawn ring + beam
+  private holoGroup!: THREE.Group;
+  private holoRing!: THREE.Mesh;
+  private holoBeam!: THREE.Mesh;
+  private holoTimer = 0;
 
   // Camera smoothing state
   private camPosCurrent = new THREE.Vector3(0, 12, 85);
@@ -421,7 +481,7 @@ export class SkylineEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.15;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
@@ -436,14 +496,15 @@ export class SkylineEngine {
       const ch = Math.max(1, this.container.clientHeight);
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      // Selective subtle bloom only for bright emissives (headlights, lamps, Tamil LED boards, lasers)
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.28, 0.36, 0.92);
+      // Selective bloom calibrated for headlights, neon pink trim, taillights, lamps & skyscraper windows
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.35, 0.4, 0.85);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 1.25;
     pmrem.dispose();
 
     this.pushLoading(30, 'Generating photorealistic PBR textures');
@@ -458,14 +519,37 @@ export class SkylineEngine {
     if (this.disposed) return;
 
     this.env = createEnvironment(this.scene, this.isSoftwareGl);
-    this.city = buildCity(this.scene, this.textures, this.isSoftwareGl);
+    this.city = buildCity(this.scene, this.textures, this.isSoftwareGl, (isSix) => {
+      if (this.phase !== 'playing') return;
+      const focus = this.isWalking ? this.walkerPos : this.carPos;
+      if (Math.hypot(focus.x - 420, focus.z - 85) < 260) {
+        this.sound.playCrowdRoar();
+        if (isSix) this.sound.playFirework();
+      }
+    });
     this.notifyMapMarkers();
 
-    this.pushLoading(76, 'Assembling Aether S9 electric craft');
+    this.pushLoading(76, 'Assembling procedural cybercraft garage');
     await new Promise((r) => setTimeout(r, 15));
     if (this.disposed) return;
 
-    this.playerRig = createPlayerVehicle(this.textures, this.save.vehicle, this.isSoftwareGl);
+    const spec = this.getActiveVehicleSpec();
+    this.playerRig = createPlayerVehicle(
+      this.textures,
+      this.save.vehicle,
+      this.isSoftwareGl,
+      spec.id,
+      this.save.teslaVariant
+    );
+    this.playerRig.setVehicleModel(
+      spec.id,
+      this.save.teslaVariant,
+      spec.hoverColorHex,
+      spec.flameHex,
+      spec.glbFilename,
+      spec.glbRepo
+    );
+    this.playerRig.setNumberPlate(this.playerProfile?.numberPlate ?? 'TN 45 BK 2026');
     // Restore persisted car position, walking state, fuel, engine & active job
     if (this.save.savedCarPos) {
       this.carPos.set(
@@ -475,7 +559,6 @@ export class SkylineEngine {
       );
       this.carYaw = this.save.savedCarPos.yaw;
     }
-    const spec = this.getActiveVehicleSpec();
     const savedFuel = this.save.vehicleFuels?.[spec.id];
     if (typeof savedFuel === 'number' && Number.isFinite(savedFuel)) {
       this.setActiveFuel(savedFuel);
@@ -500,25 +583,6 @@ export class SkylineEngine {
     this.playerRig.root.position.copy(this.carPos);
     this.playerRig.root.rotation.y = this.carYaw;
     this.scene.add(this.playerRig.root);
-
-    // Asynchronously load real .glb flying-car shell from GitHub CDN (graceful procedural fallback)
-    void (async () => {
-      let src = await loadGlbModel(GLB_MANIFEST.player);
-      let usedFile: string = GLB_MANIFEST.player;
-      if (!src) {
-        src = await loadGlbModel(GLB_MANIFEST.playerFallback);
-        usedFile = GLB_MANIFEST.playerFallback;
-      }
-      if (!src || this.disposed || !this.playerRig) return;
-      const { targetLengthM } = detectGlbRole(usedFile);
-      const { group: normalized } = normalizeGlbClone(src, {
-        targetLengthM,
-        yawOffsetRad: Math.PI,
-        castShadow: !this.isSoftwareGl,
-        receiveShadow: true,
-      });
-      this.playerRig.attachGlbShell(normalized);
-    })();
 
     // Lightweight 3D player avatar for Walking Exploration Mode inside temples & markets
     this.walkerMesh = new THREE.Group();
@@ -566,29 +630,129 @@ export class SkylineEngine {
     this.music.setMuted(this.save.muted);
 
     this.particlePosArr = new Float32Array(this.maxParticles * 3);
+    this.particleColorArr = new Float32Array(this.maxParticles * 3);
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(this.particlePosArr, 3));
+    pGeo.setAttribute('color', new THREE.BufferAttribute(this.particleColorArr, 3));
     const pMat = new THREE.PointsMaterial({
-      color: 0xffb347,
-      size: 0.72,
+      map: this.textures.glowDiscMap,
+      vertexColors: true,
+      size: 0.78,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     this.particlePoints = new THREE.Points(pGeo, pMat);
     this.particlePoints.frustumCulled = false;
     this.scene.add(this.particlePoints);
+
+    // Stretched sparkler streak LineSegments (zero allocation in tick)
+    this.sparkLinePosArr = new Float32Array(this.maxParticles * 2 * 3);
+    this.sparkLineColorArr = new Float32Array(this.maxParticles * 2 * 3);
+    const lGeo = new THREE.BufferGeometry();
+    lGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkLinePosArr, 3));
+    lGeo.setAttribute('color', new THREE.BufferAttribute(this.sparkLineColorArr, 3));
+    const lMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.sparkLines = new THREE.LineSegments(lGeo, lMat);
+    this.sparkLines.frustumCulled = false;
+    this.scene.add(this.sparkLines);
+
     for (let i = 0; i < this.maxParticles; i++) {
-      this.particles.push({ x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1 });
+      this.particles.push({
+        x: 0,
+        y: -999,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 1,
+        r: 1,
+        g: 0.7,
+        b: 0.3,
+        gravity: 22,
+        kind: 'spark',
+        flickerSeed: i * 1.37,
+        popped: false,
+      });
     }
+
+    // Pre-allocated tail light-ribbon triangle strip
+    this.tailRibbonPosArr = new Float32Array(this.maxRibbonSamples * 2 * 3);
+    this.tailRibbonColorArr = new Float32Array(this.maxRibbonSamples * 2 * 3);
+    const ribbonIndices: number[] = [];
+    for (let i = 0; i < this.maxRibbonSamples - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      ribbonIndices.push(a, b, c, c, b, d);
+    }
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.BufferAttribute(this.tailRibbonPosArr, 3));
+    rGeo.setAttribute('color', new THREE.BufferAttribute(this.tailRibbonColorArr, 3));
+    rGeo.setIndex(ribbonIndices);
+    const rMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.tailRibbonMesh = new THREE.Mesh(rGeo, rMat);
+    this.tailRibbonMesh.frustumCulled = false;
+    this.tailRibbonMesh.visible = false;
+    this.scene.add(this.tailRibbonMesh);
+
+    // Holographic cyan vehicle-swap spawn ring
+    this.holoGroup = new THREE.Group();
+    this.holoRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.2, 2.75, 40),
+      new THREE.MeshBasicMaterial({
+        color: 0x00f2ff,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.holoRing.rotation.x = -Math.PI / 2;
+    this.holoBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.45, 2.45, 2.6, 28, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x00f2ff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.holoBeam.position.y = 1.3;
+    this.holoGroup.add(this.holoRing, this.holoBeam);
+    this.holoGroup.visible = false;
+    this.scene.add(this.holoGroup);
 
     this.pushLoading(90, 'Deploying traffic, citizens & wildlife');
     await new Promise((r) => setTimeout(r, 15));
     if (this.disposed) return;
 
     const trafficCount = this.qualityTrafficCount(this.save.quality);
-    this.traffic = createTrafficSystem(this.scene, this.city, trafficCount);
+    this.traffic = createTrafficSystem(
+      this.scene,
+      this.city,
+      trafficCount,
+      this.textures.contactShadowMap
+    );
     this.traffic.onBlockedHonk = () => {
       if (this.phase === 'playing' && this.hornCooldown <= 0) {
         this.hornCooldown = 2.8;
@@ -596,7 +760,7 @@ export class SkylineEngine {
         this.triggerReaction('honk', false);
       }
     };
-    this.npcs = createNpcSystem(this.scene, this.city);
+    this.npcs = createNpcSystem(this.scene, this.city, this.textures.contactShadowMap);
     this.animals = createAnimalSystem(this.scene, this.city);
     this.glbProps = createGlbWorldProps(this.scene, this.isSoftwareGl);
     this.petrolBunks = createPetrolBunkSystem(
@@ -604,6 +768,17 @@ export class SkylineEngine {
       this.city.fuelStationMounts,
       this.isSoftwareGl
     );
+    this.showrooms = createShowroomsAndInteriors(this.scene);
+    this.liveEvents = createLiveEventsController(this.scene, (ax, az) => {
+      this.traffic?.dispatchAmbulanceTo(ax, az);
+      this.pushNews(
+        'Road accident reported at city junction — 108 Ambulance rushing!',
+        'சாலை விபத்து தகவல் — 108 ஆம்புலன்ஸ் விரைகிறது!',
+        'traffic'
+      );
+    });
+    this.protests = createProtestSystem(this.scene);
+    this.multiplayer = createMultiplayerWorldSync(this.scene, this.playerProfile);
     this.police.totalFines = this.save.finesOwed;
     this.applyRendererTuning();
     this.notifyMapMarkers();
@@ -656,15 +831,15 @@ export class SkylineEngine {
       this.composer.setSize(cw, ch);
     }
     this.bloomEnabled =
-      !this.isSoftwareGl && this.save.effectsEnabled && (q === 'high' || q === 'ultra');
+      !this.isSoftwareGl && this.save.effectsEnabled && q !== 'low';
     if (this.camera) {
       this.camera.far = this.save.drawDistance;
       this.camera.updateProjectionMatrix();
     }
     const maxTex = this.renderer.capabilities?.maxTextureSize ?? 2048;
-    const ultraMap = maxTex >= 4096 ? 4096 : 2048;
-    const mapSize = q === 'ultra' ? ultraMap : q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
-    const shadowRange = q === 'ultra' ? 145 : q === 'high' ? 115 : q === 'medium' ? 88 : 58;
+    const hiResMap = maxTex >= 2048 ? 2048 : 1024;
+    const mapSize = q === 'ultra' || q === 'high' ? hiResMap : q === 'medium' ? 1024 : 512;
+    const shadowRange = q === 'ultra' ? 118 : q === 'high' ? 92 : q === 'medium' ? 80 : 54;
     this.renderer.shadowMap.enabled = this.save.shadowsEnabled && !this.isSoftwareGl;
     this.env?.setShadowRange(shadowRange, this.save.shadowsEnabled && q !== 'low', mapSize);
     this.env?.setFogScale(q === 'ultra' ? 0.85 : q === 'high' ? 0.95 : q === 'medium' ? 1.05 : 1.28);
@@ -932,6 +1107,9 @@ export class SkylineEngine {
     if (this.sabarimalaiGateToastCooldown > 0) this.sabarimalaiGateToastCooldown -= dt;
     if (this.pambaVehicleStopCooldown > 0) this.pambaVehicleStopCooldown -= dt;
 
+    if (this.protestEscalateCooldown > 0) this.protestEscalateCooldown -= dt;
+    if (this.vipAlertCooldown > 0) this.vipAlertCooldown -= dt;
+
     let simDt = dt;
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
@@ -941,27 +1119,102 @@ export class SkylineEngine {
     const activeFocus = this.isWalking ? this.walkerPos : this.carPos;
     if (this.phase === 'playing') {
       this.updateSimulation(simDt);
+      this.showrooms?.update(simDt, this.elapsedTime, activeFocus);
+      this.liveEvents?.update(
+        simDt,
+        this.elapsedTime,
+        activeFocus,
+        this.police.wanted ? this.police.wantedLevel : 0
+      );
+      this.protests?.update(simDt, this.elapsedTime, activeFocus);
+      this.roadBlockZonesCache.length = 0;
+      const pZone = this.protests?.getBlockedZone();
+      if (pZone) this.roadBlockZonesCache.push({ x: pZone.x, z: pZone.z, radius: pZone.radius });
+      const aZone = this.liveEvents?.getAccidentBlockedZone();
+      if (aZone) this.roadBlockZonesCache.push({ x: aZone.x, z: aZone.z, radius: aZone.radius });
+      this.traffic?.setRoadBlockZones(this.roadBlockZonesCache);
+
+      this.sound.setProtestChantLevel(this.protests?.getProximityChantLevel(activeFocus) ?? 0);
+
+      if (this.protests && this.protestEscalateCooldown <= 0) {
+        const distCheck = this.protests.evaluateDisturbance(
+          activeFocus,
+          this.isWalking,
+          this.keys.has('KeyH') || this.hornCooldown > 1.8,
+          this.carVel.length(),
+          dt
+        );
+        if (distCheck.shouldEscalateWanted && distCheck.reason) {
+          this.protestEscalateCooldown = 10;
+          const delta = Math.max(
+            1,
+            distCheck.targetStars - (this.police.wanted ? this.police.wantedLevel : 0)
+          );
+          this.escalatePolice(delta, distCheck.reason, 2000);
+        }
+      }
+
+      if (
+        this.liveEvents?.isNearVipArea(activeFocus) &&
+        !this.isWalking &&
+        this.mode === 'drive' &&
+        this.carVel.length() * 3.6 > 45 &&
+        this.vipAlertCooldown <= 0
+      ) {
+        this.vipAlertCooldown = 12;
+        this.escalatePolice(1, 'Breaching VIP Convoy Security Perimeter', 1200);
+      }
+
       this.traffic.update(simDt, activeFocus);
       this.npcs?.update(simDt, this.elapsedTime, activeFocus);
       this.animals?.update(simDt, this.elapsedTime, activeFocus);
+      this.multiplayer?.update(dt, this.elapsedTime);
+
+      const curSpecMp = this.getActiveVehicleSpec();
+      this.multiplayer?.pushState({
+        x: activeFocus.x,
+        y: activeFocus.y,
+        z: activeFocus.z,
+        rotX: this.isWalking ? 0 : this.pitchLean,
+        rotY: this.isWalking ? this.walkerYaw : this.carYaw,
+        rotZ: this.isWalking ? 0 : this.rollLean,
+        speed: this.isWalking
+          ? this.walkSprinting
+            ? 36
+            : 18
+          : Math.round(this.carVel.length() * 3.6),
+        isFlying: !this.isWalking && this.mode !== 'drive',
+        boostActive: !this.isWalking && this.control.boost && this.save.fuelL > 0.2,
+        cash: Math.round(this.save.credits),
+        fuel: Math.round(this.save.fuelL * 10) / 10,
+        carModel: curSpecMp.id,
+      });
     } else if (this.phase === 'title') {
+      this.sound.setProtestChantLevel(0);
+      this.liveEvents?.update(simDt * 0.8, this.elapsedTime, this.carPos, 0);
+      this.protests?.update(simDt * 0.8, this.elapsedTime, this.carPos);
       this.traffic.update(simDt * 0.85, this.carPos);
       this.npcs?.update(simDt * 0.8, this.elapsedTime, this.carPos);
       this.animals?.update(simDt * 0.8, this.elapsedTime, this.carPos);
+      this.multiplayer?.update(dt, this.elapsedTime);
       this.titleOrbitAngle += dt * 0.14;
       this.updateIdleVehicle(dt);
     } else if (this.phase === 'garage') {
+      this.sound.setProtestChantLevel(0);
       if (!this.garageDragging) this.garageOrbitAngle += dt * 0.22;
       this.updateIdleVehicle(dt);
+    } else {
+      this.sound.setProtestChantLevel(0);
     }
 
     _focusPos.copy(activeFocus);
-    const { nightFactor, wetFactor, exposure } = this.env.update({
+    const { nightFactor, wetFactor, exposure, lightningFlash } = this.env.update({
       dt,
       time: this.elapsedTime,
       timeOfDay: this.save.timeOfDay,
       weather: this.save.weather,
       focusPos: _focusPos,
+      carVel: this.carVel,
       onThunder: () => {
         this.sound.playThunder();
         this.shakeIntensity = Math.min(0.45, this.shakeIntensity + 0.16);
@@ -972,7 +1225,7 @@ export class SkylineEngine {
       this.renderer.toneMappingExposure = THREE.MathUtils.damp(
         this.renderer.toneMappingExposure,
         exposure,
-        1.8,
+        lightningFlash > 0.1 ? 14 : 2.5,
         dt
       );
     }
@@ -992,7 +1245,14 @@ export class SkylineEngine {
       Math.hypot(this.carPos.x - -120, this.carPos.z - 0) < 42 &&
       this.carPos.y < 1.2;
 
-    this.city.update(dt, this.elapsedTime, nightFactor, wetFactor, _focusPos);
+    this.city.update(
+      dt,
+      this.elapsedTime,
+      nightFactor,
+      wetFactor,
+      _focusPos,
+      this.mode === 'drive' || this.cameraMode === 'third' ? this.camera.position : undefined
+    );
     this.glbProps?.update(dt, this.elapsedTime);
     this.updateRefuelSequence(dt);
     this.petrolBunks?.update(dt, this.elapsedTime, nightFactor);
@@ -1097,12 +1357,18 @@ export class SkylineEngine {
       this.sound.playWeddingChime();
     }
 
-    this.updateParticles(dt);
-
     const speedMs = this.carVel.length();
+    if (this.phase === 'playing' && !this.isWalking) {
+      this.emitVehicleTrails(dt, speedMs, wetFactor);
+    }
+    this.updateParticles(dt);
+    this.updateTailRibbon(dt, speedMs);
+    this.updateHoloSpawn(dt);
+
     const hazardOn = this.isRefueling || this.integrity < 30;
     const leftIndicator = hazardOn || this.steerSmooth > 0.28;
     const rightIndicator = hazardOn || this.steerSmooth < -0.28;
+    const activeSpecTick = this.getActiveVehicleSpec();
 
     this.playerRig.root.position.copy(this.carPos);
     this.playerRig.root.rotation.set(0, this.carYaw, 0);
@@ -1117,6 +1383,7 @@ export class SkylineEngine {
       boost: this.control.boost && this.save.fuelL > 0.2,
       integrity: this.integrity,
       fuelL: this.save.fuelL,
+      fuelCapacityL: activeSpecTick.tankCapacityL,
       altitudeM: Math.max(0, this.carPos.y - 0.06),
       mode: this.mode,
       nightFactor,
@@ -1125,6 +1392,7 @@ export class SkylineEngine {
       rollLean: this.rollLean,
       leftIndicator,
       rightIndicator,
+      zeroBounce: Boolean(activeSpecTick.zeroBounce),
     });
 
     this.sound.update(
@@ -1133,17 +1401,27 @@ export class SkylineEngine {
       this.control.throttle,
       this.save.weather,
       this.phase === 'playing' && !this.isWrecked,
-      this.isRefueling
+      this.isRefueling,
+      {
+        mode: activeSpecTick.engineSoundMode,
+        pitchMul: activeSpecTick.soundPitchMul,
+        boost: this.control.boost && this.save.fuelL > 0.2,
+      }
     );
 
     this.updateCamera(dt, speedMs);
 
-    // Dynamic GTA-style exposure & selective bloom intensity across Day / Golden Hour / Night
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 1.18, nightFactor);
     if (this.bloomPass) {
-      this.bloomPass.strength = this.save.quality === 'ultra'
-        ? THREE.MathUtils.lerp(0.18, 0.42, nightFactor)
-        : THREE.MathUtils.lerp(0.12, 0.3, nightFactor);
+      const targetBloom =
+        (nightFactor > 0.4 ? 0.42 : 0.31) + lightningFlash * 0.24;
+      this.bloomPass.strength = THREE.MathUtils.damp(
+        this.bloomPass.strength,
+        targetBloom,
+        6,
+        dt
+      );
+      this.bloomPass.radius = 0.45;
+      this.bloomPass.threshold = 0.82;
     }
     if (this.composer && this.bloomEnabled) {
       this.composer.render();
@@ -1215,14 +1493,17 @@ export class SkylineEngine {
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.8);
 
-    // On-Foot Free-Roam Walking Mode (works anywhere in the city + temples/markets!)
+    // On-Foot Free-Roam Walking Mode (works anywhere in the city + temples/markets + jump & sprint!)
     if (this.isWalking) {
       this.carVel.set(0, 0, 0);
       this.walkerMesh.visible = true;
       const turnRate = 2.4;
       this.walkerYaw += this.control.steer * turnRate * dt;
       const fwd = this.control.throttle - this.control.brake;
-      const walkSpeed = this.devotionalMode ? 4.2 : 6.2;
+      this.walkSprinting = Boolean(
+        this.control.boost && this.save.stamina > 12 && !this.devotionalMode && Math.abs(fwd) > 0.05
+      );
+      const walkSpeed = this.devotionalMode ? 4.2 : this.walkSprinting ? 10.2 : 6.4;
       if (Math.abs(fwd) > 0.05 && !this.fuelPanelOpen && !this.jobMenuOpen) {
         const dx = -Math.sin(this.walkerYaw) * fwd * walkSpeed * dt;
         const dz = -Math.cos(this.walkerYaw) * fwd * walkSpeed * dt;
@@ -1259,8 +1540,8 @@ export class SkylineEngine {
           this.walkerPos.x = nx;
           this.walkerPos.z = nz;
         }
-        this.walkerPos.y = this.city.getGroundHeight(this.walkerPos.x, this.walkerPos.z, this.walkerPos.y + 1.0);
-        const stride = Math.sin(this.elapsedTime * 9.5) * 0.52;
+        const strideFreq = this.walkSprinting ? 14.0 : 9.5;
+        const stride = Math.sin(this.elapsedTime * strideFreq) * (this.walkSprinting ? 0.68 : 0.52);
         this.walkerLeftLeg.rotation.x = stride;
         this.walkerRightLeg.rotation.x = -stride;
       } else {
@@ -1268,8 +1549,36 @@ export class SkylineEngine {
         this.walkerRightLeg.rotation.x = THREE.MathUtils.damp(this.walkerRightLeg.rotation.x, 0, 10, dt);
       }
 
+      // Vertical Jump & VIP Balcony Stair Height
+      const walkGroundY = this.getCombinedGroundHeight(
+        this.walkerPos.x,
+        this.walkerPos.z,
+        this.walkerPos.y + 1.0
+      );
+      if (
+        this.walkerPos.y <= walkGroundY + 0.08 &&
+        this.control.altitudeInput > 0.5 &&
+        !this.fuelPanelOpen &&
+        !this.jobMenuOpen
+      ) {
+        this.walkerVelY = 7.8;
+      }
+      if (this.walkerPos.y > walkGroundY + 0.02 || this.walkerVelY > 0) {
+        this.walkerVelY -= 20.5 * dt;
+        this.walkerPos.y += this.walkerVelY * dt;
+        if (this.walkerPos.y <= walkGroundY) {
+          this.walkerPos.y = walkGroundY;
+          this.walkerVelY = 0;
+        }
+      } else {
+        this.walkerPos.y = walkGroundY;
+        this.walkerVelY = 0;
+      }
+
       this.walkerMesh.position.copy(this.walkerPos);
       this.walkerMesh.rotation.y = this.walkerYaw;
+      this.nearShowroomHit = this.showrooms?.getNearestShowroomVehicle(this.walkerPos) ?? null;
+      this.nearInteriorHit = this.showrooms?.getNearestInteriorAction(this.walkerPos) ?? null;
 
       // Update vehicle re-entry proximity
       const distToCar = Math.hypot(this.walkerPos.x - this.carPos.x, this.walkerPos.z - this.carPos.z);
@@ -1353,10 +1662,14 @@ export class SkylineEngine {
       return;
     }
     if (this.walkerMesh) this.walkerMesh.visible = false;
+    this.walkSprinting = false;
+    this.walkerVelY = 0;
     this.nearVehicleToEnter = false;
     this.nearFuelPump = false;
     this.nearBell = false;
     this.nearSanctum = false;
+    this.nearShowroomHit = this.showrooms?.getNearestShowroomVehicle(this.carPos) ?? null;
+    this.nearInteriorHit = null;
 
     // Cancel refuel immediately if player drives away
     if (this.isRefueling && (this.control.throttle > 0.15 || this.control.brake > 0.15)) {
@@ -1370,7 +1683,6 @@ export class SkylineEngine {
 
     const speedBonus = 1 + this.save.vehicle.speedLevel * 0.14;
     const fuelEff = 1 - this.save.vehicle.batteryLevel * 0.18;
-    const armorFactor = 1 - this.save.vehicle.armorLevel * 0.2;
 
     this.steerSmooth = THREE.MathUtils.damp(this.steerSmooth, this.control.steer, 8, dt);
 
@@ -1524,6 +1836,8 @@ export class SkylineEngine {
       this.lowFuelWarned = false;
     }
 
+    const armorFactor = (1 - this.save.vehicle.armorLevel * 0.2) / (vehicleSpec.durabilityMultiplier || 1);
+
     if (this.mode === 'drive' && !this.isAutoTakingOff && !this.isAutoLanding) {
       // Engine breakdown (0%) stalls completely; <30% cuts top speed by 25%; flat tire pulls steering slightly
       const engineDead = Boolean(this.save.engineDead || this.integrity <= 0);
@@ -1531,20 +1845,25 @@ export class SkylineEngine {
       const fuelCapScale = canPowerDrive ? 1.0 : 0.0;
       const floodCap = this.floodedRoadNow ? 0.62 : 1.0;
       const specSpeedCap = vehicleSpec.topSpeedKmh / 3.6;
-      const maxSpeed = engineDead || !this.engineOn ? 0 : Math.min(specSpeedCap, 48 * speedBonus) * (boosting ? 1.28 : 1.0) * dmgCap * floodCap * (hasFuel ? 1.0 : 0.0);
-      const accelForce = engineDead || !this.engineOn ? 0 : (boosting ? 34 : 24) * speedBonus * fuelCapScale * dmgCap;
+      const accelMul = vehicleSpec.accelMultiplier ?? 1.0;
+      const turnMul = vehicleSpec.turnRateMultiplier ?? 1.0;
+      const brakeMul = vehicleSpec.brakeMultiplier ?? 1.0;
+      const zeroBounce = Boolean(vehicleSpec.zeroBounce);
+
+      const maxSpeed = engineDead || !this.engineOn ? 0 : specSpeedCap * speedBonus * (boosting ? 1.18 : 1.0) * dmgCap * floodCap * (hasFuel ? 1.0 : 0.0);
+      const accelForce = engineDead || !this.engineOn ? 0 : (boosting ? 36 : 24) * accelMul * speedBonus * fuelCapScale * dmgCap;
       const netDrive = this.isRefueling || this.fuelPanelOpen || engineDead || !this.engineOn ? 0 : this.control.throttle;
       const netBrake = this.isRefueling || this.fuelPanelOpen || engineDead ? 1 : this.control.brake;
 
       const handbraking = Boolean(this.control.handbrake);
       let nextFwd = fwdSpeed;
       if (handbraking) {
-        nextFwd = THREE.MathUtils.damp(nextFwd, 0, 5.2, dt);
+        nextFwd = THREE.MathUtils.damp(nextFwd, 0, 5.2 * brakeMul, dt);
       } else if (netDrive > 0.01 && canPowerDrive) {
         nextFwd += netDrive * accelForce * dt;
       } else if (netBrake > 0.01) {
-        if (fwdSpeed > 1.5) nextFwd -= netBrake * 38 * dt;
-        else nextFwd -= netBrake * (canPowerDrive ? 15 : 0) * dt;
+        if (fwdSpeed > 1.5) nextFwd -= netBrake * 38 * brakeMul * dt;
+        else nextFwd -= netBrake * (canPowerDrive ? 15 * accelMul : 0) * dt;
       } else {
         // Engine OFF or empty tank coasts gently to a stop (no instant freeze)
         nextFwd = THREE.MathUtils.damp(nextFwd, 0, canPowerDrive ? 1.35 : 0.85, dt);
@@ -1556,11 +1875,11 @@ export class SkylineEngine {
 
       const turnDir = nextFwd >= -0.2 ? 1 : -1;
       const turnFactor = Math.min(1, Math.abs(nextFwd) / 7.5);
-      const steerRate = (handbraking ? 2.55 : 1.95) * (1 - Math.min(0.45, Math.abs(nextFwd) / 85));
+      const steerRate = (handbraking ? 2.55 : 1.95) * turnMul * (1 - Math.min(0.45, Math.abs(nextFwd) / 92));
       const flatPull = this.save.flatTire && Math.abs(nextFwd) > 3 ? 0.11 : 0;
       this.carYaw += (this.control.steer + flatPull) * steerRate * turnFactor * turnDir * dt;
 
-      const baseGrip = THREE.MathUtils.lerp(8.5, 4.4, this.wetFactorNow);
+      const baseGrip = THREE.MathUtils.lerp(8.5 * turnMul, 4.4 * turnMul, this.wetFactorNow);
       const grip = handbraking ? 2.1 : baseGrip;
       const nextLat = THREE.MathUtils.damp(latSpeed, 0, grip, dt);
 
@@ -1569,17 +1888,33 @@ export class SkylineEngine {
       this.carVel.x = _forward.x * nextFwd + _right.x * nextLat;
       this.carVel.z = _forward.z * nextFwd + _right.z * nextLat;
 
-      const targetPitch = (netDrive - netBrake) * -0.025;
-      const targetRoll = -this.control.steer * Math.min(1, Math.abs(nextFwd) / 20) * 0.045;
+      const isBike = vehicleSpec.vehicleCategory === 'bike';
+      const isAircraft = vehicleSpec.vehicleCategory === 'aircraft';
+      const leanScale = zeroBounce ? 0.24 : 1.0;
+      const targetPitch = isBike
+        ? ((boosting ? 0.16 : netDrive * 0.04) - netBrake * 0.06)
+        : (netDrive * 0.024 - netBrake * 0.028) * leanScale;
+      const targetRoll = isBike
+        ? -this.control.steer * Math.min(1, Math.abs(nextFwd) / 14) * 0.36
+        : -this.control.steer * Math.min(1, Math.abs(nextFwd) / 20) * 0.045 * leanScale;
       this.pitchLean = THREE.MathUtils.damp(this.pitchLean, targetPitch, 7, dt);
       this.rollLean = THREE.MathUtils.damp(this.rollLean, targetRoll, 7, dt);
 
-      const groundY = this.city.getGroundHeight(this.carPos.x, this.carPos.z, this.carPos.y + 1.2);
+      const groundY = this.getCombinedGroundHeight(this.carPos.x, this.carPos.z, this.carPos.y + 1.2);
       if (this.carPos.y > groundY + 0.05) {
         this.carVel.y -= 28 * dt;
       } else {
         this.carPos.y = groundY;
         this.carVel.y = 0;
+      }
+
+      // Aircraft automatic runway liftoff when accelerating past 95 km/h
+      if (isAircraft && canPowerDrive && nextFwd > 26 && this.control.throttle > 0.45) {
+        this.mode = 'flight';
+        this.targetMode = 'flight';
+        this.carVel.y = 8.5;
+        this.sound.playModeSwitch('flight');
+        this.showBanner('Airborne · Aircraft Liftoff!');
       }
 
       // Emergency hover lift if entering Azure Bay water
@@ -1601,10 +1936,17 @@ export class SkylineEngine {
       }
     } else if (!this.isAutoTakingOff && !this.isAutoLanding) {
       const isFlight = this.mode === 'flight';
-      const maxAirSpeed = (isFlight ? 68 : 28) * speedBonus * (boosting ? 1.32 : 1.0);
-      const thrustAccel = (isFlight ? (boosting ? 46 : 30) : 18) * speedBonus;
+      const isAircraft = vehicleSpec.vehicleCategory === 'aircraft';
+      const airScale = THREE.MathUtils.clamp(vehicleSpec.topSpeedKmh / 300, 0.86, 1.38);
+      const accelMul = vehicleSpec.accelMultiplier ?? 1.0;
+      const turnMul = vehicleSpec.turnRateMultiplier ?? 1.0;
+      const zeroBounce = Boolean(vehicleSpec.zeroBounce);
 
-      const yawRate = isFlight ? 1.65 : 2.1;
+      const baseAirCap = isAircraft ? (isFlight ? 96 : 40) : isFlight ? 68 : 28;
+      const maxAirSpeed = baseAirCap * airScale * speedBonus * (boosting ? 1.34 : 1.0);
+      const thrustAccel = (isFlight ? (boosting ? 48 : 32) : 18) * accelMul * speedBonus;
+
+      const yawRate = (isFlight ? (isAircraft ? 1.45 : 1.65) : 2.1) * turnMul;
       this.carYaw += this.control.steer * yawRate * dt;
       _forward.set(-Math.sin(this.carYaw), 0, -Math.cos(this.carYaw));
       _right.set(Math.cos(this.carYaw), 0, -Math.sin(this.carYaw));
@@ -1613,26 +1955,30 @@ export class SkylineEngine {
       if (this.control.throttle > 0.01 && hasFuel) {
         nextFwd += this.control.throttle * thrustAccel * dt;
       } else if (this.control.brake > 0.01) {
-        nextFwd -= this.control.brake * (isFlight ? 28 : 18) * dt;
+        nextFwd -= this.control.brake * (isFlight ? 28 : 18) * (vehicleSpec.brakeMultiplier ?? 1) * dt;
       } else {
         nextFwd = THREE.MathUtils.damp(nextFwd, 0, isFlight ? 0.55 : 2.2, dt);
       }
-      nextFwd = THREE.MathUtils.clamp(nextFwd, -16, maxAirSpeed);
+      nextFwd = THREE.MathUtils.clamp(nextFwd, isAircraft ? 0 : -16, maxAirSpeed);
 
       const nextLat = THREE.MathUtils.damp(latSpeed, 0, isFlight ? 3.2 : 5.0, dt);
       this.carVel.x = _forward.x * nextFwd + _right.x * nextLat;
       this.carVel.z = _forward.z * nextFwd + _right.z * nextLat;
 
       if (hasFuel) {
-        const vertTarget = this.control.altitudeInput * (isFlight ? 26 : 16);
+        const vertTarget = this.control.altitudeInput * (isFlight ? (isAircraft ? 32 : 26) : 16);
         this.carVel.y = THREE.MathUtils.damp(this.carVel.y, vertTarget, 4.8, dt);
       }
 
-      const bankRoll = this.control.steer * (isFlight ? 0.34 : 0.14);
-      const divePitch =
-        this.control.altitudeInput * 0.16 - this.control.throttle * (isFlight ? 0.05 : 0.02);
+      // Right-hand rule: +rotation.x lifts -Z nose UP on LIFT/BOOST; -rotation.x dips nose on descend/brake
+      const bankRoll = this.control.steer * (isAircraft ? 0.48 : isFlight ? 0.34 : 0.16) * (zeroBounce ? 0.65 : 1.0);
+      const liftPitch =
+        (this.control.altitudeInput * (isAircraft ? 0.24 : 0.15) +
+          (boosting ? 0.075 : this.control.throttle * 0.03) -
+          this.control.brake * 0.08) *
+        (zeroBounce ? 0.7 : 1.0);
       this.rollLean = THREE.MathUtils.damp(this.rollLean, bankRoll, 6, dt);
-      this.pitchLean = THREE.MathUtils.damp(this.pitchLean, divePitch, 6, dt);
+      this.pitchLean = THREE.MathUtils.damp(this.pitchLean, liftPitch, 6, dt);
     }
 
     const prevX = this.carPos.x;
@@ -2059,25 +2405,19 @@ export class SkylineEngine {
       }
     }
 
-    // Active Police Escape Cooldown & Arrest Progress Countdown
+    // Active Police Escape Cooldown (25s out of sight) & Arrest Progress Countdown
     const nearestPolForArrest = this.traffic.getNearestPoliceDist(this.carPos);
+    const evadeThreshold = this.police.wantedLevel >= 5 ? 155 : 120;
     if (this.police.wanted && !this.police.encounterActive) {
-      if (nearestPolForArrest > 120) {
-        const nextEsc = Math.max(0, (this.police.escapeCooldownSec ?? 20) - dt);
+      if (nearestPolForArrest > evadeThreshold) {
+        const nextEsc = Math.max(0, (this.police.escapeCooldownSec ?? 25) - dt);
         this.police.escapeCooldownSec = nextEsc;
         this.police.arrestProgress = Math.max(0, (this.police.arrestProgress ?? 0) - dt * 35);
         if (nextEsc <= 0) {
-          this.police.wanted = false;
-          this.police.wantedLevel = 0;
-          this.police.reason = null;
-          this.police.radioMessage = null;
-          this.police.singamActive = false;
-          this.police.arrestProgress = 0;
-          this.police.escapeCooldownSec = 0;
-          this.showBanner('Evaded Police! Wanted level cleared.');
+          this.clearPoliceWanted('Evaded Police! Wanted level cleared.');
         }
       } else {
-        this.police.escapeCooldownSec = 20;
+        this.police.escapeCooldownSec = 25;
         if (nearestPolForArrest < 12 && speedKmhNow < 5.5 && this.mode === 'drive') {
           this.police.arrestProgress = Math.min(100, (this.police.arrestProgress ?? 0) + dt * 28.5);
           if (this.police.arrestProgress >= 100) {
@@ -2126,6 +2466,9 @@ export class SkylineEngine {
     }
     this.sound.playImpact(dmg / 14);
     this.spawnSparks(pos, Math.min(22, Math.round(dmg * 1.6)));
+    if (dmg > 9) {
+      this.multiplayer?.logPersonalEvent('crash', `Vehicle impact damage (-${Math.round(dmg)}% hull)`);
+    }
 
     if (this.integrity <= 0) {
       this.integrity = 0;
@@ -2140,21 +2483,230 @@ export class SkylineEngine {
     }
   }
 
-  private spawnSparks(origin: THREE.Vector3, count: number): void {
-    let spawned = 0;
-    for (let i = 0; i < this.particles.length && spawned < count; i++) {
+  private allocParticle(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    maxLife: number,
+    r: number,
+    g: number,
+    b: number,
+    gravity: number,
+    kind: Particle['kind'] = 'spark'
+  ): void {
+    for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       if (p.life <= 0) {
-        p.x = origin.x + (Math.random() - 0.5) * 1.8;
-        p.y = origin.y + 0.7 + Math.random() * 0.6;
-        p.z = origin.z + (Math.random() - 0.5) * 1.8;
-        p.vx = (Math.random() - 0.5) * 18;
-        p.vy = 4 + Math.random() * 10;
-        p.vz = (Math.random() - 0.5) * 18;
-        p.maxLife = 0.35 + Math.random() * 0.35;
-        p.life = p.maxLife;
-        spawned++;
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        p.vx = vx;
+        p.vy = vy;
+        p.vz = vz;
+        p.maxLife = maxLife;
+        p.life = maxLife;
+        p.r = r;
+        p.g = g;
+        p.b = b;
+        p.gravity = gravity;
+        p.kind = kind;
+        p.flickerSeed = Math.random() * 100;
+        p.popped = false;
+        return;
       }
+    }
+  }
+
+  private emitVehicleTrails(dt: number, speedMs: number, wetFactor: number): void {
+    if (!this.save.effectsEnabled || this.save.fuelL <= 0.1 || !this.engineOn) return;
+    this.trailEmitAccum += dt;
+    const isAirborne = this.mode === 'hover' || this.mode === 'flight';
+    const isBoosting = this.control.boost && this.control.throttle > 0.1;
+    const step = isBoosting ? 0.014 : isAirborne ? 0.026 : 0.042;
+    if (this.trailEmitAccum < step) return;
+    this.trailEmitAccum = 0;
+
+    _forward.set(-Math.sin(this.carYaw), 0, -Math.cos(this.carYaw));
+    _right.set(Math.cos(this.carYaw), 0, -Math.sin(this.carYaw));
+
+    const spec = this.getActiveVehicleSpec();
+    const isTesla = spec.id === 'tesla_cyber';
+    const isRolls = spec.id === 'rolls_royce_phantom';
+    const isF1 = spec.id === 'f1_racer';
+    const offsets = this.playerRig.getThrusterOffsets();
+
+    // Firecracker / sparkler thruster bursts on Boost or high-output hover/flight
+    if (isBoosting || (isAirborne && this.control.throttle > 0.25) || (isF1 && this.control.throttle > 0.65 && speedMs > 25)) {
+      for (const [ox, oy, oz] of offsets) {
+        const px = this.carPos.x - _forward.x * oz + _right.x * ox + (Math.random() - 0.5) * 0.1;
+        const py = this.carPos.y + oy + (Math.random() - 0.5) * 0.08;
+        const pz = this.carPos.z - _forward.z * oz + _right.z * ox + (Math.random() - 0.5) * 0.1;
+        const ej = isBoosting ? 24 : 13;
+
+        if (isTesla) {
+          // Silent electric neon-blue arc sparks (zero exhaust smoke!)
+          const burst = isBoosting ? 3 : 1;
+          for (let k = 0; k < burst; k++) {
+            const scatter = isBoosting ? 3.2 : 1.4;
+            const hotWhite = k === 0 && isBoosting;
+            this.allocParticle(
+              px,
+              py,
+              pz,
+              -_forward.x * ej + this.carVel.x * 0.35 + (Math.random() - 0.5) * scatter,
+              (Math.random() - 0.35) * scatter,
+              -_forward.z * ej + this.carVel.z * 0.35 + (Math.random() - 0.5) * scatter,
+              0.24 + Math.random() * 0.18,
+              hotWhite ? 0.92 : 0.2,
+              hotWhite ? 0.98 : 0.78,
+              1.0,
+              6.5,
+              'spark'
+            );
+          }
+        } else if (isRolls) {
+          // Quiet golden-white luxury hover shimmer
+          const burst = isBoosting ? 2 : 1;
+          for (let k = 0; k < burst; k++) {
+            this.allocParticle(
+              px,
+              py,
+              pz,
+              -_forward.x * (ej * 0.78) + this.carVel.x * 0.35 + (Math.random() - 0.5) * 1.6,
+              (Math.random() - 0.3) * 1.2,
+              -_forward.z * (ej * 0.78) + this.carVel.z * 0.35 + (Math.random() - 0.5) * 1.6,
+              0.25 + Math.random() * 0.16,
+              1.0,
+              0.92,
+              0.68,
+              4.0,
+              'spark'
+            );
+          }
+        } else if (isBoosting) {
+          // Firecracker/sparkler bursts: golden-orange, hot-white & neon-pink streaks that fall & pop!
+          for (let k = 0; k < 4; k++) {
+            const cPick = Math.random();
+            const r = 1.0;
+            const g = cPick < 0.3 ? 0.96 : cPick < 0.78 ? 0.58 : 0.15;
+            const b = cPick < 0.3 ? 0.85 : cPick < 0.78 ? 0.12 : 0.62;
+            const scatter = 4.6;
+            this.allocParticle(
+              px,
+              py,
+              pz,
+              -_forward.x * (ej * (0.75 + Math.random() * 0.45)) + this.carVel.x * 0.32 + _right.x * (Math.random() - 0.5) * scatter,
+              (Math.random() - 0.25) * 4.2,
+              -_forward.z * (ej * (0.75 + Math.random() * 0.45)) + this.carVel.z * 0.32 + _right.z * (Math.random() - 0.5) * scatter,
+              0.32 + Math.random() * 0.24,
+              r,
+              g,
+              b,
+              12.5,
+              'spark'
+            );
+          }
+        } else {
+          // Cruise plasma / ion flicker trail
+          this.allocParticle(
+            px,
+            py,
+            pz,
+            -_forward.x * ej + this.carVel.x * 0.3 + (Math.random() - 0.5) * 1.3,
+            (Math.random() - 0.5) * 1.0,
+            -_forward.z * ej + this.carVel.z * 0.3 + (Math.random() - 0.5) * 1.3,
+            0.22 + Math.random() * 0.14,
+            isF1 ? 1.0 : 0.25,
+            isF1 ? 0.5 : 0.88,
+            isF1 ? 0.15 : 1.0,
+            4.5,
+            'spark'
+          );
+        }
+      }
+    }
+
+    // Formula 1 titanium floor skid-block sparks at high ground speed
+    if (isF1 && this.mode === 'drive' && speedMs > 28) {
+      for (let k = 0; k < 2; k++) {
+        this.allocParticle(
+          this.carPos.x - _forward.x * 1.85 + (Math.random() - 0.5) * 0.7,
+          this.carPos.y + 0.14,
+          this.carPos.z - _forward.z * 1.85 + (Math.random() - 0.5) * 0.7,
+          -_forward.x * (speedMs * 0.55) + (Math.random() - 0.5) * 3.4,
+          0.9 + Math.random() * 2.4,
+          -_forward.z * (speedMs * 0.55) + (Math.random() - 0.5) * 3.4,
+          0.22 + Math.random() * 0.16,
+          1.0,
+          0.74,
+          0.24,
+          14,
+          'spark'
+        );
+      }
+    }
+
+    // Hover thruster ground-wash rings when hovering low
+    if (this.mode === 'hover' && this.lastGroundClearance < 4.5) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 0.85 + Math.random() * 0.65;
+      _ribbonColor.set(spec.hoverColorHex);
+      this.allocParticle(
+        this.carPos.x + Math.cos(ang) * rad,
+        this.carPos.y - this.lastGroundClearance + 0.25,
+        this.carPos.z + Math.sin(ang) * rad,
+        Math.cos(ang) * 4.2,
+        0.9 + Math.random() * 1.1,
+        Math.sin(ang) * 4.2,
+        0.28 + Math.random() * 0.16,
+        _ribbonColor.r,
+        _ribbonColor.g,
+        _ribbonColor.b,
+        2.5,
+        'wash'
+      );
+    }
+
+    // Wet road rear tire spray in rain/storm
+    if (this.mode === 'drive' && wetFactor > 0.25 && speedMs > 9) {
+      for (const side of [-0.88, 0.88]) {
+        this.allocParticle(
+          this.carPos.x - _forward.x * 1.55 + _right.x * side,
+          this.carPos.y + 0.22,
+          this.carPos.z - _forward.z * 1.55 + _right.z * side,
+          -_forward.x * (speedMs * 0.22) + (Math.random() - 0.5) * 1.8,
+          1.4 + Math.random() * 1.9,
+          -_forward.z * (speedMs * 0.22) + (Math.random() - 0.5) * 1.8,
+          0.26 + Math.random() * 0.16,
+          0.62,
+          0.74,
+          0.86,
+          11,
+          'spray'
+        );
+      }
+    }
+  }
+
+  private spawnSparks(origin: THREE.Vector3, count: number): void {
+    for (let s = 0; s < count; s++) {
+      this.allocParticle(
+        origin.x + (Math.random() - 0.5) * 1.8,
+        origin.y + 0.7 + Math.random() * 0.6,
+        origin.z + (Math.random() - 0.5) * 1.8,
+        (Math.random() - 0.5) * 18,
+        4 + Math.random() * 10,
+        (Math.random() - 0.5) * 18,
+        0.35 + Math.random() * 0.35,
+        1.0,
+        0.65,
+        0.22,
+        22,
+        'spark'
+      );
     }
   }
 
@@ -2162,20 +2714,208 @@ export class SkylineEngine {
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       const base = i * 3;
+      const lineBase = i * 6;
       if (p.life > 0) {
         p.life -= dt;
-        p.vy -= 22 * dt;
+        p.vy -= p.gravity * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.z += p.vz * dt;
+
+        // Pop primary firecracker sparks near end of life into tiny sub-spark bursts
+        if (p.kind === 'spark' && !p.popped && p.life > 0 && p.life / p.maxLife < 0.26) {
+          p.popped = true;
+          for (let sub = 0; sub < 2; sub++) {
+            this.allocParticle(
+              p.x,
+              p.y,
+              p.z,
+              p.vx * 0.35 + (Math.random() - 0.5) * 7.5,
+              p.vy * 0.35 + (Math.random() - 0.2) * 5.0,
+              p.vz * 0.35 + (Math.random() - 0.5) * 7.5,
+              0.14 + Math.random() * 0.12,
+              1.0,
+              0.82,
+              0.42,
+              14,
+              'subspark'
+            );
+          }
+        }
+
+        const fade = Math.max(0, p.life / p.maxLife);
+        const flicker =
+          p.kind === 'spark' || p.kind === 'subspark'
+            ? 0.52 + 0.48 * Math.sin(this.elapsedTime * 58 + p.flickerSeed)
+            : 1.0;
+        const rOut = p.r * fade * flicker;
+        const gOut = p.g * fade * flicker;
+        const bOut = p.b * fade * flicker;
+
         this.particlePosArr[base] = p.x;
         this.particlePosArr[base + 1] = p.y;
         this.particlePosArr[base + 2] = p.z;
+        this.particleColorArr[base] = rOut;
+        this.particleColorArr[base + 1] = gOut;
+        this.particleColorArr[base + 2] = bOut;
+
+        if (p.kind === 'spark' || p.kind === 'subspark' || p.kind === 'holo') {
+          const streakScale = p.kind === 'subspark' ? 0.022 : 0.036;
+          this.sparkLinePosArr[lineBase] = p.x;
+          this.sparkLinePosArr[lineBase + 1] = p.y;
+          this.sparkLinePosArr[lineBase + 2] = p.z;
+          this.sparkLinePosArr[lineBase + 3] = p.x - p.vx * streakScale;
+          this.sparkLinePosArr[lineBase + 4] = p.y - p.vy * streakScale;
+          this.sparkLinePosArr[lineBase + 5] = p.z - p.vz * streakScale;
+
+          this.sparkLineColorArr[lineBase] = rOut;
+          this.sparkLineColorArr[lineBase + 1] = gOut;
+          this.sparkLineColorArr[lineBase + 2] = bOut;
+          this.sparkLineColorArr[lineBase + 3] = rOut * 0.25;
+          this.sparkLineColorArr[lineBase + 4] = gOut * 0.25;
+          this.sparkLineColorArr[lineBase + 5] = bOut * 0.25;
+        } else {
+          this.sparkLinePosArr[lineBase + 1] = -999;
+          this.sparkLinePosArr[lineBase + 4] = -999;
+        }
       } else {
         this.particlePosArr[base + 1] = -999;
+        this.sparkLinePosArr[lineBase + 1] = -999;
+        this.sparkLinePosArr[lineBase + 4] = -999;
       }
     }
     this.particlePoints.geometry.attributes.position.needsUpdate = true;
+    this.particlePoints.geometry.attributes.color.needsUpdate = true;
+    this.sparkLines.geometry.attributes.position.needsUpdate = true;
+    this.sparkLines.geometry.attributes.color.needsUpdate = true;
+  }
+
+  private updateTailRibbon(dt: number, speedMs: number): void {
+    if (!this.tailRibbonMesh || !this.playerRig) return;
+
+    const showTrail =
+      this.save.effectsEnabled &&
+      this.phase === 'playing' &&
+      !this.isWalking &&
+      this.engineOn &&
+      this.save.fuelL > 0.1 &&
+      (this.control.boost ||
+        Boolean(this.control.handbrake) ||
+        (this.mode !== 'drive' && speedMs > 16) ||
+        speedMs > 32);
+
+    this.ribbonEmitAccum += dt;
+    if (showTrail && this.ribbonEmitAccum >= 0.022) {
+      this.ribbonEmitAccum = 0;
+      const spec = this.playerRig.getTailRibbonSpec();
+      _forward.set(-Math.sin(this.carYaw), 0, -Math.cos(this.carYaw));
+      _right.set(Math.cos(this.carYaw), 0, -Math.sin(this.carYaw));
+      const cx = this.carPos.x - _forward.x * spec.z;
+      const cy = this.carPos.y + spec.y;
+      const cz = this.carPos.z - _forward.z * spec.z;
+
+      this.ribbonHistory.unshift({
+        lx: cx - _right.x * spec.halfWidth,
+        ly: cy,
+        lz: cz - _right.z * spec.halfWidth,
+        rx: cx + _right.x * spec.halfWidth,
+        ry: cy,
+        rz: cz + _right.z * spec.halfWidth,
+        life: 0.42,
+      });
+      if (this.ribbonHistory.length > this.maxRibbonSamples) {
+        this.ribbonHistory.pop();
+      }
+    }
+
+    for (let i = this.ribbonHistory.length - 1; i >= 0; i--) {
+      this.ribbonHistory[i].life -= dt;
+      if (this.ribbonHistory[i].life <= 0) {
+        this.ribbonHistory.splice(i, 1);
+      }
+    }
+
+    if (this.ribbonHistory.length < 2) {
+      this.tailRibbonMesh.visible = false;
+      return;
+    }
+
+    this.tailRibbonMesh.visible = true;
+    const ribSpec = this.playerRig.getTailRibbonSpec();
+    _ribbonColor.set(ribSpec.hex);
+    const boostMul = this.control.boost ? 1.15 : 0.72;
+    const lastIdx = this.ribbonHistory.length - 1;
+
+    for (let i = 0; i < this.maxRibbonSamples; i++) {
+      const sample = this.ribbonHistory[Math.min(i, lastIdx)];
+      const fade =
+        i <= lastIdx
+          ? Math.max(0, sample.life / 0.42) * (1 - i / this.maxRibbonSamples) * boostMul
+          : 0;
+      const pBase = i * 6;
+      this.tailRibbonPosArr[pBase] = sample.lx;
+      this.tailRibbonPosArr[pBase + 1] = sample.ly;
+      this.tailRibbonPosArr[pBase + 2] = sample.lz;
+      this.tailRibbonPosArr[pBase + 3] = sample.rx;
+      this.tailRibbonPosArr[pBase + 4] = sample.ry;
+      this.tailRibbonPosArr[pBase + 5] = sample.rz;
+
+      this.tailRibbonColorArr[pBase] = _ribbonColor.r * fade;
+      this.tailRibbonColorArr[pBase + 1] = _ribbonColor.g * fade;
+      this.tailRibbonColorArr[pBase + 2] = _ribbonColor.b * fade;
+      this.tailRibbonColorArr[pBase + 3] = _ribbonColor.r * fade;
+      this.tailRibbonColorArr[pBase + 4] = _ribbonColor.g * fade;
+      this.tailRibbonColorArr[pBase + 5] = _ribbonColor.b * fade;
+    }
+
+    this.tailRibbonMesh.geometry.attributes.position.needsUpdate = true;
+    this.tailRibbonMesh.geometry.attributes.color.needsUpdate = true;
+  }
+
+  private triggerHoloSpawn(hex = '#00f2ff'): void {
+    this.holoTimer = 0.72;
+    this.ribbonHistory.length = 0;
+    if (this.holoGroup) {
+      this.holoGroup.visible = true;
+      this.holoGroup.position.copy(this.carPos);
+      (this.holoRing.material as THREE.MeshBasicMaterial).color.set(hex);
+      (this.holoBeam.material as THREE.MeshBasicMaterial).color.set(hex);
+    }
+    _ribbonColor.set(hex);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      this.allocParticle(
+        this.carPos.x + Math.cos(a) * 2.1,
+        this.carPos.y + 0.35 + Math.random() * 0.6,
+        this.carPos.z + Math.sin(a) * 2.1,
+        Math.cos(a) * 2.4,
+        3.2 + Math.random() * 3.5,
+        Math.sin(a) * 2.4,
+        0.48 + Math.random() * 0.2,
+        _ribbonColor.r,
+        _ribbonColor.g,
+        _ribbonColor.b,
+        2.0,
+        'holo'
+      );
+    }
+  }
+
+  private updateHoloSpawn(dt: number): void {
+    if (!this.holoGroup) return;
+    if (this.holoTimer <= 0) {
+      this.holoGroup.visible = false;
+      return;
+    }
+    this.holoTimer = Math.max(0, this.holoTimer - dt);
+    const t = 1 - this.holoTimer / 0.72;
+    this.holoGroup.visible = true;
+    this.holoGroup.position.copy(this.carPos);
+    this.holoRing.position.y = 0.1 + t * 2.1;
+    const s = 0.85 + t * 0.48;
+    this.holoRing.scale.set(s, s, 1);
+    (this.holoRing.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.92;
+    (this.holoBeam.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.48;
   }
 
   private updateMission(dt: number): void {
@@ -2429,6 +3169,7 @@ export class SkylineEngine {
         discovered: this.save.ownedHomes.includes(h.id),
         label: h.name,
       })),
+      ...(this.showrooms?.markers ?? []),
     ]);
   }
 
@@ -2631,8 +3372,11 @@ export class SkylineEngine {
         ...(this.city?.isRallyPanicActive?.()
           ? [{ id: 'rally_block', label: 'Rally Crowd Block', x: 0, z: 476, radius: 55, kind: 'rally' as const }]
           : []),
+        ...(this.protests?.getBlockedZone() ? [this.protests.getBlockedZone()!] : []),
+        ...(this.liveEvents?.getAccidentBlockedZone() ? [this.liveEvents.getAccidentBlockedZone()!] : []),
       ],
       activeVehicle,
+      teslaVariant: this.save.teslaVariant,
       ownedVehicles,
       vehicleFuels: { ...(this.save.vehicleFuels ?? {}) },
       engineOn: this.engineOn,
@@ -2667,6 +3411,32 @@ export class SkylineEngine {
       devotionalMode: this.devotionalMode,
       nearPilgrimFacility: this.getNearPilgrimFacility(),
       interactPrompt,
+      onlinePlayersCount: this.multiplayer?.getOnlineCount() ?? 1,
+      playerProfile: this.playerProfile
+        ? {
+            playerId: this.playerProfile.playerId,
+            name: this.playerProfile.name,
+            numberPlate: this.playerProfile.numberPlate,
+          }
+        : null,
+      showroomPrompt: this.nearShowroomHit
+        ? {
+            showroomId: this.nearShowroomHit.showroomId,
+            showroomName: this.nearShowroomHit.showroomName,
+            vehicle: this.nearShowroomHit.vehicle,
+            owned: this.save.ownedVehicleIds.includes(this.nearShowroomHit.vehicle.id),
+          }
+        : null,
+      protestAlert: this.protests?.getActiveProtest()
+        ? {
+            locationName: this.protests.getActiveProtest()!.locationName,
+            x: this.protests.getActiveProtest()!.x,
+            z: this.protests.getActiveProtest()!.z,
+          }
+        : null,
+      vipEventAlert: this.liveEvents?.getVipAlert(this.isWalking ? this.walkerPos : this.carPos) ?? null,
+      policeChopperActive: Boolean(this.police.wanted && this.police.wantedLevel >= 5),
+      walkSprinting: this.walkSprinting,
     });
   }
 
@@ -3361,6 +4131,9 @@ export class SkylineEngine {
   public updateVehicleCustomization(patch: Partial<VehicleCustomization>): void {
     this.save.vehicle = { ...this.save.vehicle, ...patch };
     this.playerRig.applyCustomization(this.save.vehicle);
+    if (patch.paintHex && this.police.wanted) {
+      this.clearPoliceWanted('Respray Complete · Police Heat Cleared!');
+    }
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -3379,6 +4152,15 @@ export class SkylineEngine {
 
   public resetProgress(): void {
     this.save = clearSaveData();
+    const spec = this.getActiveVehicleSpec();
+    this.playerRig.setVehicleModel(
+      spec.id,
+      this.save.teslaVariant,
+      spec.hoverColorHex,
+      spec.flameHex,
+      spec.glbFilename,
+      spec.glbRepo
+    );
     this.playerRig.applyCustomization(this.save.vehicle);
     this.notifyMapMarkers();
     this.repairAndResetVehicle();
@@ -4162,7 +4944,157 @@ export class SkylineEngine {
     this.emitHud();
   }
 
-  public switchVehicle(vehicleId: string): void {
+  private getCombinedGroundHeight(x: number, z: number, currentY: number): number {
+    const cityH = this.city.getGroundHeight(x, z, currentY);
+    const interiorH = this.showrooms?.getGroundHeight(x, z);
+    return interiorH !== null && interiorH !== undefined ? Math.max(cityH, interiorH) : cityH;
+  }
+
+  private clearPoliceWanted(bannerMsg?: string): void {
+    this.police.wanted = false;
+    this.police.wantedLevel = 0;
+    this.police.reason = null;
+    this.police.radioMessage = null;
+    this.police.singamActive = false;
+    this.police.encounterActive = false;
+    this.police.arrestProgress = 0;
+    this.police.escapeCooldownSec = 0;
+    if (bannerMsg) this.showBanner(bannerMsg);
+  }
+
+  public setPlayerIdentity(profile: PlayerIdentityProfile): void {
+    this.playerProfile = profile;
+    this.playerRig?.setNumberPlate(profile.numberPlate);
+    this.multiplayer?.setProfile(profile);
+    this.emitHud();
+  }
+
+  public performShowroomAction(action: 'test_drive' | 'buy' | 'respray'): void {
+    this.sound.unlock(this.save.muted);
+    if (action === 'respray') {
+      const fee = this.save.credits >= 500 ? 500 : 0;
+      if (fee > 0) this.save.credits -= fee;
+      const palette = ['#00f2ff', '#ff1e8e', '#facc15', '#34d399', '#d8dde3', '#ef4444'];
+      const nextPaint = palette[Math.floor(Math.random() * palette.length)];
+      this.save.vehicle = { ...this.save.vehicle, paintHex: nextPaint };
+      this.playerRig.applyCustomization(this.save.vehicle);
+      this.integrity = 100;
+      this.save.engineDead = false;
+      this.save.flatTire = false;
+      this.clearPoliceWanted('Showroom Respray Complete · Police Wanted Cleared!');
+      this.sound.playCash();
+      this.multiplayer?.logPersonalEvent('showroom', 'Resprayed vehicle & cleared police heat');
+      persistSaveData(this.save);
+      this.emitHud();
+      return;
+    }
+
+    const hit = this.nearShowroomHit;
+    if (!hit) return;
+    const spec = hit.vehicle;
+    if (action === 'buy') {
+      if (this.save.ownedVehicleIds.includes(spec.id)) {
+        this.showBanner(`${spec.name} is already owned in your Garage!`);
+      } else if (this.save.credits < spec.priceInr) {
+        this.showBanner(`Need ${formatInr(spec.priceInr)} to buy ${spec.name} (Try free Test Drive!)`);
+        this.emitHud();
+        return;
+      } else {
+        this.save.credits -= spec.priceInr;
+        this.save.ownedVehicleIds.push(spec.id);
+        this.recordTx(`Showroom Purchase: ${spec.name}`, -spec.priceInr, 'shop');
+        this.sound.playCash();
+        this.showBanner(`Purchased ${spec.name} (${formatInr(spec.priceInr)})!`);
+      }
+    }
+
+    this.spawnShowroomVehicle(spec, action === 'buy');
+  }
+
+  private spawnShowroomVehicle(target: VehicleSpec, purchased: boolean): void {
+    const prev = this.getActiveVehicleSpec();
+    if (!this.save.vehicleFuels) this.save.vehicleFuels = {};
+    if (!this.save.vehicleConditions) this.save.vehicleConditions = {};
+    this.save.vehicleFuels[prev.id] = this.save.fuelL;
+    this.save.vehicleConditions[prev.id] = Math.round(this.integrity);
+
+    this.save.activeVehicleId = target.id;
+    this.setActiveFuel(target.tankCapacityL);
+    this.integrity = 100;
+    this.save.engineDead = false;
+    this.engineOn = true;
+    if (this.isWalking) {
+      this.isWalking = false;
+      if (this.walkerMesh) this.walkerMesh.visible = false;
+      this.carPos.copy(this.walkerPos);
+      this.carYaw = this.walkerYaw;
+    }
+    this.mode = target.vehicleCategory === 'aircraft' ? 'drive' : 'drive';
+    this.targetMode = 'drive';
+
+    this.playerRig?.setVehicleModel(
+      target.id,
+      this.save.teslaVariant,
+      target.hoverColorHex,
+      target.flameHex,
+      target.glbFilename,
+      target.glbRepo
+    );
+    this.playerRig?.setNumberPlate(this.playerProfile?.numberPlate ?? 'TN 45 BK 2026');
+    if (this.playerProfile) {
+      this.playerProfile = savePlayerProfile({ ...this.playerProfile, carModel: target.id });
+    }
+    this.triggerHoloSpawn(target.hoverColorHex);
+    this.sound.playVehicleSwap();
+    if (this.police.wanted) {
+      this.clearPoliceWanted();
+    }
+    this.showBanner(
+      `${purchased ? 'Delivered' : 'Test Drive'}: ${target.name} · ${target.topSpeedKmh} km/h`
+    );
+    this.multiplayer?.logPersonalEvent('showroom', `Drove ${target.name} from showroom`);
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public performInteriorAction(): void {
+    const hit = this.nearInteriorHit;
+    if (!hit) return;
+    this.sound.unlock(this.save.muted);
+    if (hit.costInr > 0 && this.save.credits < hit.costInr) {
+      this.showBanner(`Need ${formatInr(hit.costInr)} for ${hit.label}`);
+      return;
+    }
+    if (hit.costInr > 0) {
+      this.save.credits -= hit.costInr;
+      this.recordTx(hit.label, -hit.costInr, hit.kind === 'hospital_heal' ? 'hospital' : 'shop');
+      this.sound.playCash();
+    }
+    if (hit.kind === 'hospital_heal') {
+      this.save.playerHealth = 100;
+      this.save.stamina = 100;
+      this.showBanner('Apollo Care Checkup Complete · 100% Health & Stamina!');
+    } else if (hit.kind === 'mess_meal') {
+      this.save.hunger = 100;
+      this.save.stamina = 100;
+      this.showBanner('Banana Leaf Meals Enjoyed · 100% Energy!');
+    } else if (hit.kind === 'temple_bell') {
+      this.sound.playBell();
+      this.adjustReputation(6);
+      this.save.stamina = Math.min(100, this.save.stamina + 20);
+      this.showBanner('Temple Bell Rung · Peaceful Blessings (+6 Rep)');
+    } else if (hit.kind === 'hotel_vip') {
+      this.adjustReputation(5);
+      this.sound.playCheckpoint(false);
+      this.showBanner('VIP Balcony Lounge View · +5 Reputation');
+    }
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public switchVehicle(vehicleId: string, clearWanted = false): void {
     const target = VEHICLE_SPECS.find((v) => v.id === vehicleId);
     if (!target || !this.save.ownedVehicleIds.includes(vehicleId)) return;
     // Save current vehicle's fuel & condition
@@ -4182,9 +5114,51 @@ export class SkylineEngine {
       this.mode = 'drive';
       this.targetMode = 'drive';
     }
+    this.playerRig?.setVehicleModel(
+      target.id,
+      this.save.teslaVariant,
+      target.hoverColorHex,
+      target.flameHex,
+      target.glbFilename,
+      target.glbRepo
+    );
+    this.playerRig?.setNumberPlate(this.playerProfile?.numberPlate ?? 'TN 45 BK 2026');
+    if (this.playerProfile) {
+      this.playerProfile = savePlayerProfile({ ...this.playerProfile, carModel: target.id });
+    }
+    if ((clearWanted || this.phase === 'garage') && this.police.wanted) {
+      this.clearPoliceWanted();
+    }
+    this.triggerHoloSpawn(target.hoverColorHex);
+    this.sound.unlock(this.save.muted);
+    this.sound.playVehicleSwap();
     this.lowFuelWarned = false;
-    this.showBanner(`Switched to ${target.name} (${target.fuelType.toUpperCase()} · ${Math.round(this.save.fuelL)}/${target.tankCapacityL}L)`);
+    this.showBanner(`Spawned ${target.name} · ${target.topSpeedKmh} km/h`);
     this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setTeslaVariant(variant: TeslaVariant): void {
+    if (this.save.teslaVariant === variant) return;
+    this.save.teslaVariant = variant;
+    if (this.save.activeVehicleId === 'tesla_cyber') {
+      const target = this.getActiveVehicleSpec();
+      this.playerRig?.setVehicleModel(
+        target.id,
+        variant,
+        target.hoverColorHex,
+        target.flameHex,
+        target.glbFilename,
+        target.glbRepo
+      );
+      this.triggerHoloSpawn(target.hoverColorHex);
+      this.sound.unlock(this.save.muted);
+      this.sound.playVehicleSwap();
+    }
+    this.showBanner(
+      variant === 'cybertruck' ? 'Tesla Cybertruck Selected' : 'Tesla Roadster Cyber-Wedge Selected'
+    );
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -4813,6 +5787,9 @@ export class SkylineEngine {
     if (this.nearNpc) {
       return { label: `Talk to ${this.nearNpc.name}`, keyHint: 'E', kind: 'npc' };
     }
+    if (this.nearInteriorHit) {
+      return { label: this.nearInteriorHit.label, keyHint: 'E', kind: 'interior' };
+    }
     if (this.nearBell) {
       return { label: 'Ring Temple Bell', keyHint: 'E', kind: 'bell' };
     }
@@ -4856,6 +5833,10 @@ export class SkylineEngine {
     }
     if (this.nearNpc) {
       this.interactWithNearestNpc();
+      return;
+    }
+    if (this.nearInteriorHit) {
+      this.performInteriorAction();
       return;
     }
     if (this.nearBell) {
@@ -5028,6 +6009,7 @@ export class SkylineEngine {
     if (nextLevel >= 4) {
       this.triggerReaction('singam', true);
     }
+    this.multiplayer?.logPersonalEvent('police', `${nextLevel}★ Wanted: ${reason}`);
     this.showBanner(`${nextLevel >= 4 ? 'SINGAM ALERT' : 'Police Notice'} (${nextLevel}★) · +${formatInr(fine)}`);
     persistSaveData(this.save);
   }
@@ -5172,6 +6154,10 @@ export class SkylineEngine {
         else m.material.dispose();
       }
     });
+    this.multiplayer?.dispose();
+    this.protests?.dispose();
+    this.liveEvents?.dispose();
+    this.showrooms?.dispose();
     this.playerRig?.dispose();
     this.traffic?.dispose();
     this.glbProps?.dispose();
@@ -5185,6 +6171,18 @@ export class SkylineEngine {
     this.textures?.dispose();
     this.particlePoints?.geometry.dispose();
     (this.particlePoints?.material as THREE.Material | undefined)?.dispose();
+    this.sparkLines?.geometry.dispose();
+    (this.sparkLines?.material as THREE.Material | undefined)?.dispose();
+    this.tailRibbonMesh?.geometry.dispose();
+    (this.tailRibbonMesh?.material as THREE.Material | undefined)?.dispose();
+    this.holoGroup?.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+        else m.material.dispose();
+      }
+    });
     this.bloomPass?.dispose();
     this.composer?.dispose();
     this.renderer?.dispose();

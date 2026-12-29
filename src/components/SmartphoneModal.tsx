@@ -4,6 +4,7 @@ import {
   Bell,
   Briefcase,
   Building2,
+  Car,
   Check,
   Heart,
   Home,
@@ -49,6 +50,7 @@ import {
   PhoneThemeId,
   ShoppingCategory,
   SmartphoneAppId,
+  TeslaVariant,
 } from '../game/types';
 
 interface SmartphoneModalProps {
@@ -86,6 +88,9 @@ interface SmartphoneModalProps {
   onCallTowTruck: () => void;
   onRepairFlatTire: () => void;
   onDeliverEmergencyFuel: () => void;
+  onSwitchVehicle: (vehicleId: string) => void;
+  onSetTeslaVariant: (variant: TeslaVariant) => void;
+  onOpenGarage: () => void;
 }
 
 const SHOP_CATEGORIES: ShoppingCategory[] = [
@@ -161,6 +166,9 @@ export function SmartphoneModal({
   onCallTowTruck,
   onRepairFlatTire,
   onDeliverEmergencyFuel,
+  onSwitchVehicle,
+  onSetTeslaVariant,
+  onOpenGarage,
 }: SmartphoneModalProps) {
   const [locked, setLocked] = useState(true);
   const [activeApp, setActiveApp] = useState<SmartphoneAppId>('home');
@@ -283,6 +291,7 @@ export function SmartphoneModal({
     badge?: number;
   }> = [
     { id: 'gps', label: 'Map', tamilLabel: 'வரைபடம்', icon: MapPin, color: '#0ea5e9' },
+    { id: 'garage', label: 'Cars', tamilLabel: 'கார்கள்', icon: Car, color: '#06b6d4' },
     { id: 'contacts', label: 'Contacts', tamilLabel: 'தொடர்புகள்', icon: Users, color: '#6366f1' },
     { id: 'calls', label: 'Calls', tamilLabel: 'அழைப்புகள்', icon: Phone, color: '#10b981' },
     {
@@ -1486,6 +1495,150 @@ export function SmartphoneModal({
                       </div>
                     ))
                   )}
+                </div>
+              )}
+
+              {/* GARAGE / 4-CAR SHOWROOM SWITCHER */}
+              {currentViewApp === 'garage' && (
+                <div className="space-y-2.5 text-left">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-bold text-cyan-200">
+                      {ta ? 'கார் தேர்வு & உடனடி மாற்றம்' : 'Select Car · Instant Road Spawn'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenGarage();
+                      }}
+                      className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-semibold text-cyan-200 cursor-pointer"
+                    >
+                      3D Garage
+                    </button>
+                  </div>
+
+                  {hud.ownedVehicles.map((v) => {
+                    const active = v.id === hud.activeVehicle.id;
+                    const isTesla = v.id === 'tesla_cyber';
+                    return (
+                      <div
+                        key={v.id}
+                        className={`p-3 rounded-xl border space-y-2 ${
+                          active
+                            ? 'border-cyan-400 bg-cyan-950/50'
+                            : 'border-white/12 bg-slate-950/75'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">
+                              {v.brand}
+                            </div>
+                            <div className="text-xs font-bold text-white truncate">{v.name}</div>
+                            <div className="text-[10px] text-amber-300 font-semibold tabular-nums">
+                              {formatInr(v.priceInr)}
+                            </div>
+                          </div>
+                          <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 tabular-nums"
+                            style={{
+                              backgroundColor: `${v.hoverColorHex}22`,
+                              color: v.hoverColorHex,
+                            }}
+                          >
+                            {v.topSpeedKmh} km/h
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 text-[9px] text-slate-300">
+                          <div>
+                            <div className="flex justify-between mb-0.5">
+                              <span>SPD</span>
+                              <span>{v.topSpeedKmh}</span>
+                            </div>
+                            <div className="h-1 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full"
+                                style={{
+                                  width: `${Math.min(100, Math.round((v.topSpeedKmh / 360) * 100))}%`,
+                                  backgroundColor: v.hoverColorHex,
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="flex justify-between mb-0.5">
+                              <span>ACC</span>
+                              <span>{v.accelRating}</span>
+                            </div>
+                            <div className="h-1 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-amber-400"
+                                style={{ width: `${v.accelRating}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="flex justify-between mb-0.5">
+                              <span>HDL</span>
+                              <span>{v.handlingRating}</span>
+                            </div>
+                            <div className="h-1 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-emerald-400"
+                                style={{ width: `${v.handlingRating}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {isTesla && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSetTeslaVariant('cybertruck');
+                                if (!active) onSwitchVehicle(v.id);
+                              }}
+                              className={`py-1 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                                hud.teslaVariant === 'cybertruck'
+                                  ? 'border-sky-400 bg-sky-500/25 text-white'
+                                  : 'border-white/15 text-slate-300'
+                              }`}
+                            >
+                              Cybertruck
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSetTeslaVariant('roadster');
+                                if (!active) onSwitchVehicle(v.id);
+                              }}
+                              className={`py-1 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                                hud.teslaVariant === 'roadster'
+                                  ? 'border-sky-400 bg-sky-500/25 text-white'
+                                  : 'border-white/15 text-slate-300'
+                              }`}
+                            >
+                              Roadster
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onSwitchVehicle(v.id)}
+                          className={`w-full py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            active
+                              ? 'bg-cyan-500/25 border border-cyan-400 text-cyan-200'
+                              : 'bg-cyan-400 text-slate-950'
+                          }`}
+                        >
+                          {active ? 'Active on Road' : 'Spawn on Road'}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 

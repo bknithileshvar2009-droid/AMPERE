@@ -26,6 +26,7 @@ export type SmartphoneAppId =
   | 'companion'
   | 'news'
   | 'bank'
+  | 'garage'
   | 'settings';
 
 export interface NewsItem {
@@ -50,7 +51,7 @@ export interface BlockedZone {
   x: number;
   z: number;
   radius: number;
-  kind: 'rally' | 'flood' | 'shoot' | 'roadblock';
+  kind: 'rally' | 'flood' | 'shoot' | 'roadblock' | 'protest' | 'accident';
 }
 
 export type SteeringStyle = 'joystick' | 'wheel' | 'arrows';
@@ -79,16 +80,47 @@ export type JobCategory = 'legal' | 'risky' | 'underground';
 
 export type FuelType = 'petrol' | 'diesel';
 
+export type VehicleArchetypeId =
+  | 'koenigsegg_jesko'
+  | 'f1_racer'
+  | 'tesla_cyber'
+  | 'rolls_royce_phantom';
+
+export type TeslaVariant = 'cybertruck' | 'roadster';
+
+export type EngineSoundMode = 'v8_twin' | 'f1_v10' | 'electric_arc' | 'v12_luxury';
+
 export interface VehicleSpec {
   id: string;
   name: string;
   tamilName: string;
+  brand: string;
+  tagline: string;
+  priceInr: number;
   fuelType: FuelType;
   tankCapacityL: number;
   idleBurnPerSec: number;
   driveBurnPerSec: number;
   topSpeedKmh: number;
   canFly: boolean;
+  accelRating: number;
+  handlingRating: number;
+  durabilityRating: number;
+  accelMultiplier: number;
+  turnRateMultiplier: number;
+  brakeMultiplier: number;
+  durabilityMultiplier: number;
+  massScale: number;
+  hoverStyleLabel: string;
+  flameHex: string;
+  hoverColorHex: string;
+  engineSoundMode: EngineSoundMode;
+  soundPitchMul: number;
+  zeroBounce?: boolean;
+  glbFilename?: string;
+  glbRepo?: 'glb-files' | 'amperetemples';
+  vehicleCategory?: 'car' | 'bike' | 'aircraft';
+  isTwoWheeler?: boolean;
 }
 
 export interface CompletedJobRecord {
@@ -474,6 +506,7 @@ export interface SaveData {
   transactionLog: TransactionEntry[];
   // Per-vehicle fuel, engine, door/player position & persistent job system
   activeVehicleId: string;
+  teslaVariant: TeslaVariant;
   ownedVehicleIds: string[];
   vehicleFuels: Record<string, number>;
   vehicleConditions: Record<string, number>;
@@ -576,7 +609,11 @@ export interface MapMarker {
     | 'church'
     | 'mosque'
     | 'concert'
-    | 'stadium';
+    | 'stadium'
+    | 'protest'
+    | 'showroom'
+    | 'airport'
+    | 'accident';
   discovered?: boolean;
   label?: string;
 }
@@ -736,6 +773,7 @@ export interface HudSnapshot {
   blockedZones: BlockedZone[];
   // Repaired Vehicle, Fuel Bunk, Door & Job System HUD state
   activeVehicle: VehicleSpec;
+  teslaVariant: TeslaVariant;
   ownedVehicles: VehicleSpec[];
   vehicleFuels: Record<string, number>;
   engineOn: boolean;
@@ -767,6 +805,14 @@ export interface HudSnapshot {
     kind: 'bus_pamba' | 'bus_city' | 'water' | 'annadanam' | 'prasadam';
     label: string;
   } | null;
+  // Multiplayer Identity, Showrooms, Live Events, Protests & Walk Enhancements
+  onlinePlayersCount: number;
+  playerProfile: { playerId: string; name: string; numberPlate: string } | null;
+  showroomPrompt: { showroomId: string; showroomName: string; vehicle: VehicleSpec; owned: boolean } | null;
+  protestAlert: { locationName: string; x: number; z: number } | null;
+  vipEventAlert: { label: string; x: number; z: number } | null;
+  policeChopperActive: boolean;
+  walkSprinting: boolean;
 }
 
 export interface ControlState {

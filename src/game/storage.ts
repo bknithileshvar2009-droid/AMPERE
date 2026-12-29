@@ -145,7 +145,8 @@ export function createDefaultSave(): SaveData {
         timestampMs: Date.now() - 360000,
       },
     ],
-    activeVehicleId: 'aether_s9',
+    activeVehicleId: 'koenigsegg_jesko',
+    teslaVariant: 'cybertruck',
     ownedVehicleIds: VEHICLE_SPECS.map((v) => v.id),
     vehicleFuels: Object.fromEntries(VEHICLE_SPECS.map((v) => [v.id, v.tankCapacityL])),
     vehicleConditions: Object.fromEntries(VEHICLE_SPECS.map((v) => [v.id, 100])),
@@ -172,7 +173,7 @@ export function loadSaveData(): SaveData {
       typeof parsed.activeVehicleId === 'string' &&
       VEHICLE_SPECS.some((v) => v.id === parsed.activeVehicleId)
         ? parsed.activeVehicleId
-        : 'aether_s9';
+        : 'koenigsegg_jesko';
     const activeSpec =
       VEHICLE_SPECS.find((v) => v.id === validActiveVehId) ?? VEHICLE_SPECS[0];
     const sanitizedFuels: Record<string, number> = {};
@@ -371,10 +372,8 @@ export function loadSaveData(): SaveData {
         ? parsed.transactionLog.slice(0, 30)
         : defaults.transactionLog,
       activeVehicleId: validActiveVehId,
-      ownedVehicleIds:
-        Array.isArray(parsed.ownedVehicleIds) && parsed.ownedVehicleIds.length > 0
-          ? Array.from(new Set([...parsed.ownedVehicleIds, 'aether_s9']))
-          : defaults.ownedVehicleIds,
+      teslaVariant: parsed.teslaVariant === 'roadster' ? 'roadster' : 'cybertruck',
+      ownedVehicleIds: VEHICLE_SPECS.map((v) => v.id),
       vehicleFuels: sanitizedFuels,
       vehicleConditions: sanitizedConds,
       engineOn:

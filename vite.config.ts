@@ -10,6 +10,23 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'safe-pwa-dev-sw-guard',
+        apply: 'serve',
+        enforce: 'pre',
+        resolveId(id: string) {
+          if (id === '/@vite-plugin-pwa/pwa-entry-point-loaded') {
+            return '\0safe-pwa-dev-sw-guard';
+          }
+          return null;
+        },
+        load(id: string) {
+          if (id === '\0safe-pwa-dev-sw-guard') {
+            return 'export default function registerDevSW() {}';
+          }
+          return null;
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],

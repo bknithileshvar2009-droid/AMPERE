@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all undeclared paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidPlayerSync(data, playerId) {
+      return data.keys().hasAll([
+          'playerId', 'name', 'numberPlate', 'carModel',
+          'x', 'y', 'z', 'rotX', 'rotY', 'rotZ',
+          'speed', 'isFlying', 'boostActive', 'cash', 'fuel', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId', 'name', 'numberPlate', 'carModel',
+          'x', 'y', 'z', 'rotX', 'rotY', 'rotZ',
+          'speed', 'isFlying', 'boostActive', 'cash', 'fuel', 'updatedAt'
+        ])
+        && data.playerId == playerId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 24
+        && data.numberPlate is string && data.numberPlate.size() >= 4 && data.numberPlate.size() <= 13
+        && data.carModel is string && data.carModel.size() >= 1 && data.carModel.size() <= 64
+        && data.x is number && data.x >= -1500 && data.x <= 1500
+        && data.y is number && data.y >= -50 && data.y <= 900
+        && data.z is number && data.z >= -1500 && data.z <= 1500
+        && data.rotX is number && data.rotY is number && data.rotZ is number
+        && data.speed is number && data.speed >= -100 && data.speed <= 650
+        && data.isFlying is bool
+        && data.boostActive is bool
+        && data.cash is number && data.cash >= 0
+        && data.fuel is number && data.fuel >= 0 && data.fuel <= 1000
+        && data.updatedAt is number;
+    }
+
+    function isValidPlayerLog(data, playerId, entryId) {
+      return data.keys().hasAll(['id', 'playerId', 'category', 'message', 'createdAt'])
+        && data.keys().hasOnly(['id', 'playerId', 'category', 'message', 'createdAt'])
+        && data.id == entryId
+        && data.playerId == playerId
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 32
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 180
+        && data.createdAt is number;
+    }
+
+    // Isolated per-player live vehicle state (zero-auth simultaneous multiplayer)
+    match /players/{playerId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(playerId) && isValidPlayerSync(incoming(), playerId);
+      allow delete: if isValidId(playerId);
+    }
+
+    // Isolated per-player event logs so crashes/alerts/wanted never leak across players
+    match /logs/{playerId}/entries/{entryId} {
+      allow get: if isValidId(playerId) && isValidId(entryId);
+      allow list: if isValidId(playerId);
+      allow create, update: if isValidId(playerId) && isValidId(entryId) && isValidPlayerLog(incoming(), playerId, entryId);
+      allow delete: if isValidId(playerId) && isValidId(entryId);
+    }
+
+    // Startup connection probe doc (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}

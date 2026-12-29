@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { createCricketStadium } from './cricketStadium';
 import { PUBLIC_EVENT_THEMES, VIDEO_CHANNEL_LIST } from './lifeSimData';
+import { drawAmperePromoFrame, getSharedAmpereLogoImage } from './promoReel';
 import { TextureLibrary } from './textures';
 import { ColliderBox, EventThemeId, ExploreSiteDef, VideoScreenHudState } from './types';
 
@@ -129,8 +131,109 @@ function makePosterTexture(spec: PosterSpec, seed: number): THREE.CanvasTexture 
   return tex;
 }
 
+function drawLogoPoster(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  variant: number,
+  logoImg: HTMLImageElement | null
+): void {
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#070a10');
+  grad.addColorStop(0.55, '#0b1526');
+  grad.addColorStop(1, '#120b24');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Neon cyan-to-magenta outer trim
+  const borderGrad = ctx.createLinearGradient(0, 0, w, h);
+  borderGrad.addColorStop(0, '#00f2ff');
+  borderGrad.addColorStop(1, '#ff1e8e');
+  ctx.strokeStyle = borderGrad;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+
+  if (logoImg) {
+    const pad = 20;
+    const imgSize = w - pad * 2;
+    ctx.drawImage(logoImg, pad, 18, imgSize, imgSize);
+  } else {
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 34px Oxanium, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('AMPERE', w / 2, 130);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 14px Oxanium, sans-serif';
+  ctx.fillText(variant % 2 === 0 ? 'DRIVE · HOVER · FLY' : 'OFFICIAL LAUNCH PROMO', w / 2, 266);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 15px "Noto Sans Tamil", sans-serif';
+  ctx.fillText('ஆம்பியர் · பறக்கும் கார் நகரம்', w / 2, 294);
+
+  ctx.fillStyle = '#f472b6';
+  ctx.font = '600 11px sans-serif';
+  ctx.fillText('INDIAN OPEN WORLD SIMULATOR', w / 2, 318);
+}
+
+function makeOverheadAmpereBannerTexture(
+  bz: number,
+  logoImg: HTMLImageElement | null,
+  canvas?: HTMLCanvasElement,
+  existingTex?: THREE.CanvasTexture
+): THREE.CanvasTexture {
+  const c = canvas ?? document.createElement('canvas');
+  c.width = 1024;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, c.width, 0);
+  grad.addColorStop(0, '#070a10');
+  grad.addColorStop(0.5, bz > 0 ? '#111827' : '#0b182c');
+  grad.addColorStop(1, '#120a1f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const trim = ctx.createLinearGradient(0, 0, c.width, 0);
+  trim.addColorStop(0, '#00f2ff');
+  trim.addColorStop(0.5, '#38bdf8');
+  trim.addColorStop(1, '#ff1e8e');
+  ctx.fillStyle = trim;
+  ctx.fillRect(0, 0, c.width, 7);
+  ctx.fillRect(0, c.height - 7, c.width, 7);
+
+  if (logoImg) {
+    ctx.drawImage(logoImg, 22, 10, 108, 108);
+    ctx.drawImage(logoImg, c.width - 130, 10, 108, 108);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 40px Oxanium, sans-serif';
+  ctx.fillText('AMPERE · FLY THE FUTURE', c.width / 2, 46);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 24px "Noto Sans Tamil", sans-serif';
+  ctx.fillText('ஆம்பியர் நகரம் · நல்வரவு · DRIVE · HOVER · FLY', c.width / 2, 92);
+
+  const tex = existingTex ?? new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function drawVideoFrame(p: AnimatedVideoPlayer, time: number): void {
   const ch = VIDEO_CHANNEL_LIST[p.channelIndex % VIDEO_CHANNEL_LIST.length];
+  if (ch.id === 'ampere_promo') {
+    drawAmperePromoFrame(p.ctx, p.canvas.width, p.canvas.height, time, !p.playing);
+    p.texture.needsUpdate = true;
+    return;
+  }
+
   const { ctx, canvas } = p;
   const w = canvas.width;
   const h = canvas.height;
@@ -196,7 +299,8 @@ function drawVideoFrame(p: AnimatedVideoPlayer, time: number): void {
 export function buildWorldEvents(
   scene: THREE.Scene,
   textures: TextureLibrary,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  onStadiumBoundary?: (isSix: boolean) => void
 ): WorldEventsExpansion {
   const group = new THREE.Group();
   scene.add(group);
@@ -241,13 +345,47 @@ export function buildWorldEvents(
   const emuCreamMat = regMat(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.55 }));
   const leafPlateMat = regMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.6 }));
 
+  const logoRefreshers: Array<() => void> = [];
+  const logoImgNow = getSharedAmpereLogoImage(() => {
+    logoRefreshers.forEach((fn) => fn());
+  });
+
   const posterMats = POSTER_SPECS.map((spec, idx) => {
     const tex = regTex(makePosterTexture(spec, idx + 1));
     return regMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72 }));
   });
 
-  const addPoster = (x: number, y: number, z: number, w: number, h: number, rotY: number, idx: number) => {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), posterMats[idx % posterMats.length]);
+  // Two official AMPERE Logo promo posters added to poster bank
+  const logoPosterMats = [0, 1].map((variant) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 340;
+    const ctx = c.getContext('2d')!;
+    drawLogoPoster(ctx, c.width, c.height, variant, logoImgNow);
+    const tex = regTex(new THREE.CanvasTexture(c));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    logoRefreshers.push(() => {
+      const ready = getSharedAmpereLogoImage();
+      drawLogoPoster(ctx, c.width, c.height, variant, ready);
+      tex.needsUpdate = true;
+    });
+    return regMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.28,
+        roughness: 0.42,
+      })
+    );
+  });
+
+  const addPoster = (x: number, y: number, z: number, w: number, h: number, rotY: number, idx: number, useLogoBanner = false) => {
+    const mat = useLogoBanner
+      ? logoPosterMats[idx % logoPosterMats.length]
+      : posterMats[idx % posterMats.length];
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
     group.add(mesh);
@@ -761,45 +899,61 @@ export function buildWorldEvents(
   addCrowdPerson(accGroup, 3.8, 0, 2.2, 0xffffff, 0x0f766e, 0.8, true); // Paramedic
   addCrowdPerson(accGroup, 9.2, 0, 5.2, 0xd97706, 0x334155, 1.6, true); // Bystander
 
-  // --- 8. INDIAN POSTERS, FESTIVE STREET BANNERS & ADDITIONAL VIDEO SCREENS ACROSS CITY ---
-  const streetPosterSpots: Array<[number, number, number, number, number, number, number]> = [
-    [-14, 3.2, 68, 3.2, 4.2, Math.PI / 2, 0],
+  // --- 8. INDIAN POSTERS, OFFICIAL AMPERE LOGO BANNERS & ANIMATED VIDEO SCREENS ---
+  const streetPosterSpots: Array<[number, number, number, number, number, number, number, boolean?]> = [
+    [-14, 3.2, 68, 3.2, 4.2, Math.PI / 2, 0, true],
     [14, 3.2, 46, 3.2, 4.2, -Math.PI / 2, 1],
-    [-14, 3.2, 18, 3.2, 4.2, Math.PI / 2, 2],
-    [14, 3.2, -26, 3.2, 4.2, -Math.PI / 2, 3],
+    [-14, 3.2, 18, 3.2, 4.2, Math.PI / 2, 1, true],
+    [14, 3.2, -26, 3.2, 4.2, -Math.PI / 2, 0, true],
     [-14, 3.2, -72, 3.2, 4.2, Math.PI / 2, 4],
     [14, 3.2, 168, 3.2, 4.2, -Math.PI / 2, 5],
     [-14, 3.2, 206, 3.2, 4.2, Math.PI / 2, 6],
     [42, 3.2, 198, 3.6, 4.6, 0, 7],
     [-162, 3.2, 198, 3.6, 4.6, 0, 8],
-    [-280, 3.4, -38, 3.8, 4.8, Math.PI / 2, 9],
+    [-280, 3.4, -38, 3.8, 4.8, Math.PI / 2, 0, true],
   ];
-  streetPosterSpots.forEach(([px, py, pz, w, h, ry, idx]) => addPoster(px, py, pz, w, h, ry, idx));
+  streetPosterSpots.forEach(([px, py, pz, w, h, ry, idx, isLogo]) =>
+    addPoster(px, py, pz, w, h, ry, idx, Boolean(isLogo))
+  );
 
-  // Overhead swaying festive cloth banners along Midtown Blvd (x=0)
+  // Overhead swaying official AMPERE Logo banners along Midtown Blvd (x=0)
   for (const bz of [-40, 26, 92, 148]) {
-    const bMat = regMat(new THREE.MeshStandardMaterial({ color: bz > 0 ? 0xdc2626 : 0xf59e0b, side: THREE.DoubleSide, roughness: 0.72 }));
-    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.5), bMat);
-    cloth.position.set(0, 8.6, bz);
+    const bCanvas = document.createElement('canvas');
+    const bTex = regTex(makeOverheadAmpereBannerTexture(bz, logoImgNow, bCanvas));
+    logoRefreshers.push(() => {
+      makeOverheadAmpereBannerTexture(bz, getSharedAmpereLogoImage(), bCanvas, bTex);
+    });
+    const bMat = regMat(
+      new THREE.MeshStandardMaterial({
+        map: bTex,
+        emissiveMap: bTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.42,
+        side: THREE.DoubleSide,
+        roughness: 0.55,
+      })
+    );
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(18, 2.2), bMat);
+    cloth.position.set(0, 8.8, bz);
     group.add(cloth);
     bannerMeshes.push(cloth);
     for (const sx of [-9.4, 9.4]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 9.4, 6), steelMat);
-      pole.position.set(sx, 4.7, bz);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 9.8, 6), steelMat);
+      pole.position.set(sx, 4.9, bz);
       group.add(pole);
     }
     // Marigold garland drops under banner
     for (let g = -7; g <= 7; g += 2.3) {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), g % 2 === 0 ? marigoldMat : jasmineMat);
-      puff.position.set(g, 7.65, bz);
+      puff.position.set(g, 7.55, bz);
       group.add(puff);
     }
   }
 
-  // City Video Screens at Mall, Hotel & Midtown Bazaar
+  // City Video Screens at Mall, Hotel & Midtown Bazaar (Midtown & Mall open directly on AMPERE Official Promo!)
   addVideoScreen('mall_screen', 'Central Mall Atrium', -280, 11.5, -60, 11, 6.2, Math.PI / 2, 0);
-  addVideoScreen('hotel_screen', 'Marina Grand Hotel', -180, 10.2, 187.5, 9.6, 5.4, 0, 1);
-  addVideoScreen('midtown_screen', 'Midtown Bazaar LED', 14.5, 8.8, 22, 8.2, 4.6, -Math.PI / 2, 5);
+  addVideoScreen('hotel_screen', 'Marina Grand Hotel', -180, 10.2, 187.5, 9.6, 5.4, 0, 2);
+  addVideoScreen('midtown_screen', 'Midtown Bazaar LED', 14.5, 8.8, 22, 9.2, 5.2, -Math.PI / 2, 0);
 
   // --- 9. VAYALUR DISTRICT: Lush Paddy Fields, Canal, Village Houses & Murugan Temple (-340, -290) ---
   const vyX = -340;
@@ -951,43 +1105,11 @@ export function buildWorldEvents(
     crowdFigures.push({ mesh: fig, baseX: px, baseY: 0.16, baseZ: pz, phase: i * 0.55, isConcert: true });
   }
 
-  // --- 13. IPL CRICKET STADIUM: Dhoni / Virat Moments (420, 85) ---
+  // --- 13. CHEPAUK CRICKET STADIUM: Live 1,00,000+ Crowd Simulation & Automated Match (420, 85) ---
   const stX = 420;
   const stZ = 85;
-  const turf = new THREE.Mesh(
-    new THREE.CylinderGeometry(38, 38, 0.35, 32),
-    regMat(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.88 }))
-  );
-  turf.position.set(stX, 0.14, stZ);
-  const pitch = new THREE.Mesh(
-    new THREE.BoxGeometry(3.2, 0.12, 20),
-    regMat(new THREE.MeshStandardMaterial({ color: 0xd6b27c, roughness: 0.92 }))
-  );
-  pitch.position.set(stX, 0.32, stZ);
-  const bowl = new THREE.Mesh(
-    new THREE.CylinderGeometry(49, 44, 15, 32, 1, true),
-    regMat(new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.65, side: THREE.DoubleSide }))
-  );
-  bowl.position.set(stX, 7.6, stZ);
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(49, 1.4, 8, 32),
-    whiteMat
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.set(stX, 15.1, stZ);
-  group.add(turf, pitch, bowl, rim);
-  // 4 Floodlight towers
-  for (const ang of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
-    const fx = stX + Math.cos(ang) * 52;
-    const fz = stZ + Math.sin(ang) * 52;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.1, 34, 8), steelMat);
-    mast.position.set(fx, 17, fz);
-    const bank = new THREE.Mesh(new THREE.BoxGeometry(7.5, 4.2, 1.6), warmLightMat);
-    bank.position.set(fx, 34, fz);
-    bank.lookAt(stX, 0, stZ);
-    group.add(mast, bank);
-  }
-  addVideoScreen('ipl_board', 'IPL Scoreboard · Dhoni / Virat', stX, 16.5, stZ - 48, 16, 7.5, 0, 3);
+  const cricketStadium = createCricketStadium(stX, stZ, onStadiumBoundary);
+  group.add(cricketStadium.group);
 
   const setEventTheme = (themeId: EventThemeId) => {
     const def = PUBLIC_EVENT_THEMES.find((t) => t.id === themeId) ?? PUBLIC_EVENT_THEMES[0];
@@ -1049,15 +1171,19 @@ export function buildWorldEvents(
       }
     }
 
-    // Distance-gated animated video screens (pause distant screens for Android performance!)
+    // Update Chepauk stadium live match, instanced crowd wave & fireworks
+    cricketStadium.update(dt, time, playerPos);
+
+    // Distance-gated animated video screens (smooth ~12 FPS promo playback, pause distant screens for Android performance!)
     videoTick += dt;
-    if (videoTick >= 0.14) {
+    if (videoTick >= 0.085) {
+      const stepDt = videoTick;
       videoTick = 0;
       for (const vp of videoPlayers) {
         const dist = playerPos.distanceTo(vp.pos);
         vp.lastDist = dist;
-        if (vp.playing && dist < 155) {
-          vp.frameClock += 0.14;
+        if (vp.playing && dist < 185) {
+          vp.frameClock += stepDt;
           drawVideoFrame(vp, vp.frameClock);
         }
       }
@@ -1121,6 +1247,7 @@ export function buildWorldEvents(
     isRallyPanicActive: () => rallyPanicTimer > 0,
     update,
     dispose: () => {
+      cricketStadium.dispose();
       group.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           (obj as THREE.Mesh).geometry.dispose();

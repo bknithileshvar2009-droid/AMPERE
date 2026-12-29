@@ -13,6 +13,7 @@ interface MiniMapProps {
   waypointX?: number | null;
   waypointZ?: number | null;
   blockedZones?: BlockedZone[];
+  protestAlert?: { locationName: string; x: number; z: number } | null;
   onDropWaypoint?: (worldX: number, worldZ: number) => void;
   onClearWaypoint?: () => void;
   size?: number;
@@ -30,6 +31,7 @@ export function MiniMap({
   waypointX = null,
   waypointZ = null,
   blockedZones = [],
+  protestAlert = null,
   onDropWaypoint,
   onClearWaypoint,
   size = 132,
@@ -370,6 +372,47 @@ export function MiniMap({
             if (m.kind === 'church' || m.kind === 'mosque') {
               return <rect key={`rlg-${idx}`} x={mx - 2.6} y={my - 2.6} width={5.2} height={5.2} fill={m.kind === 'church' ? '#e2e8f0' : '#10b981'} stroke="#08101c" strokeWidth={0.7} rx={1} />;
             }
+            if (m.kind === 'protest') {
+              return (
+                <g key={`prt-${idx}`} transform={`translate(${mx}, ${my})`}>
+                  <circle cx={0} cy={0} r={4.5} fill="#f97316" stroke="#08101c" strokeWidth={0.9} />
+                  <text x={0} y={2.0} textAnchor="middle" fontSize="5.2" fontWeight="800" fill="#08101c">
+                    !
+                  </text>
+                </g>
+              );
+            }
+            if (m.kind === 'accident') {
+              return (
+                <polygon
+                  key={`acc-${idx}`}
+                  points={`${mx},${my - 4.2} ${mx + 4.0},${my + 3.2} ${mx - 4.0},${my + 3.2}`}
+                  fill="#ef4444"
+                  stroke="#fef08a"
+                  strokeWidth={0.8}
+                />
+              );
+            }
+            if (m.kind === 'showroom') {
+              return (
+                <g key={`shw-${idx}`} transform={`translate(${mx}, ${my})`}>
+                  <polygon points="0,-4.4 4.2,0 0,4.4 -4.2,0" fill="#06b6d4" stroke="#08101c" strokeWidth={0.9} />
+                  <text x={0} y={2.0} textAnchor="middle" fontSize="4.8" fontWeight="800" fill="#08101c">
+                    S
+                  </text>
+                </g>
+              );
+            }
+            if (m.kind === 'airport') {
+              return (
+                <g key={`air-${idx}`} transform={`translate(${mx}, ${my})`}>
+                  <polygon points="0,-4.6 4.4,0 0,4.6 -4.4,0" fill="#f59e0b" stroke="#08101c" strokeWidth={0.9} />
+                  <text x={0} y={2.0} textAnchor="middle" fontSize="4.8" fontWeight="800" fill="#08101c">
+                    A
+                  </text>
+                </g>
+              );
+            }
             return (
               <circle
                 key={`lm-${idx}`}
@@ -385,19 +428,53 @@ export function MiniMap({
           {blockedZones.map((bz) => {
             const p = toMap(bz.x, bz.z);
             const r = Math.max(4, bz.radius * scale);
+            const fill =
+              bz.kind === 'flood'
+                ? 'rgba(56, 189, 248, 0.24)'
+                : bz.kind === 'protest'
+                ? 'rgba(249, 115, 22, 0.28)'
+                : bz.kind === 'accident'
+                ? 'rgba(244, 63, 94, 0.28)'
+                : 'rgba(239, 68, 68, 0.26)';
+            const stroke =
+              bz.kind === 'flood'
+                ? '#38bdf8'
+                : bz.kind === 'protest'
+                ? '#f97316'
+                : bz.kind === 'accident'
+                ? '#f43f5e'
+                : '#ef4444';
             return (
               <circle
                 key={bz.id}
                 cx={p.mx}
                 cy={p.my}
                 r={r}
-                fill={bz.kind === 'flood' ? 'rgba(56, 189, 248, 0.24)' : 'rgba(239, 68, 68, 0.26)'}
-                stroke={bz.kind === 'flood' ? '#38bdf8' : '#ef4444'}
+                fill={fill}
+                stroke={stroke}
                 strokeWidth={1.1}
                 strokeDasharray="2 2"
               />
             );
           })}
+
+          {protestAlert && (() => {
+            const dx = (protestAlert.x - playerX) * scale;
+            const dz = (protestAlert.z - playerZ) * scale;
+            const dist = Math.hypot(dx, dz);
+            const maxR = half - 10;
+            const px = dist > maxR ? half + (dx / dist) * maxR : half + dx;
+            const py = dist > maxR ? half + (dz / dist) * maxR : half + dz;
+            return (
+              <g>
+                <circle cx={px} cy={py} r={7} fill="none" stroke="#fb923c" strokeWidth={1.2} opacity={0.75} />
+                <circle cx={px} cy={py} r={4.2} fill="#f97316" stroke="#08101c" strokeWidth={1.1} />
+                <text x={px} y={py + 1.9} textAnchor="middle" fontSize="5" fontWeight="800" fill="#08101c">
+                  !
+                </text>
+              </g>
+            );
+          })()}
 
           <g transform={`translate(${half}, ${half}) rotate(${headingDeg})`}>
             <polygon
