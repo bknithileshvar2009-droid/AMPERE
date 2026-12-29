@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
+  Briefcase,
   Building2,
   Check,
+  Heart,
   Home,
   Hotel,
   MapPin,
@@ -23,14 +25,21 @@ import {
   UtensilsCrossed,
   Volume2,
   VolumeX,
+  Wallet,
+  Newspaper,
   X,
 } from 'lucide-react';
 import {
+  COMPANION_DEFS,
+  formatInr,
+  getRelationshipTier,
   GPS_DESTINATIONS,
   HOTEL_LISTINGS,
   HOUSE_PROPERTIES,
+  JOBS_CATALOG,
   PHONE_CONTACTS,
   RESTAURANT_LISTINGS,
+  SHOP_CATALOG_INR,
 } from '../game/lifeSimData';
 import { getSpeechSupport } from '../game/speech';
 import {
@@ -68,6 +77,15 @@ interface SmartphoneModalProps {
   onOrderRestaurantFood: (restaurantId: string, dishId: string) => void;
   onInviteFriend: (contactId: string) => void;
   onPayFines: () => void;
+  onStartJob: (jobId: string) => void;
+  onCancelJob: () => void;
+  onSetCompanion: (companionId: string | null) => void;
+  onGiveCompanionGift: (itemId: string) => void;
+  onInviteCompanionDate: (venue: 'spice' | 'marina_grand' | 'srirangam' | 'beach') => void;
+  onBuyCatalogItem: (itemId: string) => void;
+  onCallTowTruck: () => void;
+  onRepairFlatTire: () => void;
+  onDeliverEmergencyFuel: () => void;
 }
 
 const SHOP_CATEGORIES: ShoppingCategory[] = [
@@ -134,6 +152,15 @@ export function SmartphoneModal({
   onOrderRestaurantFood,
   onInviteFriend,
   onPayFines,
+  onStartJob,
+  onCancelJob,
+  onSetCompanion,
+  onGiveCompanionGift,
+  onInviteCompanionDate,
+  onBuyCatalogItem,
+  onCallTowTruck,
+  onRepairFlatTire,
+  onDeliverEmergencyFuel,
 }: SmartphoneModalProps) {
   const [locked, setLocked] = useState(true);
   const [activeApp, setActiveApp] = useState<SmartphoneAppId>('home');
@@ -203,7 +230,7 @@ export function SmartphoneModal({
     if (hud.police.totalFines > 0) {
       items.push({
         id: 'fines',
-        title: `Traffic Fine Due: ${hud.police.totalFines} CR`,
+        title: `Traffic Fine Due: ${formatInr(hud.police.totalFines)}`,
         detail: 'Pay anytime from Horizon Bank or Settings.',
         tone: '#f87171',
       });
@@ -270,6 +297,10 @@ export function SmartphoneModal({
     { id: 'shopping', label: 'Shopping', tamilLabel: 'பட்டியல்', icon: ShoppingCart, color: '#ec4899' },
     { id: 'hotels', label: 'Hotels', tamilLabel: 'விடுதி', icon: Hotel, color: '#8b5cf6' },
     { id: 'restaurants', label: 'Food', tamilLabel: 'உணவகம்', icon: UtensilsCrossed, color: '#ea580c' },
+    { id: 'jobs', label: 'Jobs', tamilLabel: 'வேலை', icon: Briefcase, color: '#14b8a6' },
+    { id: 'companion', label: 'Companion', tamilLabel: 'துணை', icon: Heart, color: '#f43f5e' },
+    { id: 'news', label: 'News', tamilLabel: 'செய்தி', icon: Newspaper, color: '#f97316', badge: hud.activeNews.length > 0 ? Math.min(9, hud.activeNews.length) : undefined },
+    { id: 'bank', label: 'UPI Bank', tamilLabel: 'வங்கி', icon: Wallet, color: '#22c55e' },
     { id: 'settings', label: 'Settings', tamilLabel: 'அமைப்பு', icon: Settings, color: '#64748b' },
   ];
 
@@ -797,7 +828,7 @@ export function SmartphoneModal({
                                 : 'bg-amber-500/20 text-amber-300'
                             }`}
                           >
-                            {owned ? 'Owned' : `${h.priceCr} CR`}
+                            {owned ? 'Owned' : formatInr(h.priceCr)}
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-1">
@@ -815,7 +846,7 @@ export function SmartphoneModal({
                           onClick={() => onBuyOrNavigateHouse(h.id)}
                           className="w-full mt-1 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-xs font-semibold text-sky-100 hover:bg-sky-500/30 cursor-pointer"
                         >
-                          {owned ? 'Navigate Home' : `Buy & Navigate (${h.priceCr} CR)`}
+                          {owned ? 'Navigate Home' : `Buy & Navigate (${formatInr(h.priceCr)})`}
                         </button>
                       </div>
                     );
@@ -914,6 +945,43 @@ export function SmartphoneModal({
                       </div>
                     ))}
                   </div>
+
+                  {/* Quick INR Shop Catalog (buy real items into Inventory bag!) */}
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-semibold text-amber-300">
+                      <span>{ta ? 'பொருள் கடை (₹)' : 'City Store Catalog (₹)'}</span>
+                      <span className="tabular-nums text-emerald-300">
+                        Wallet {formatInr(hud.credits)}
+                      </span>
+                    </div>
+                    {SHOP_CATALOG_INR.map((item) => {
+                      const ownedQty = hud.inventory.find((x) => x.id === item.id)?.qty ?? 0;
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between p-2 rounded-xl border border-white/10"
+                          style={{ backgroundColor: 'rgba(10, 15, 28, 0.85)' }}
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="text-[11px] font-semibold text-white truncate">
+                              {ta ? item.tamilName : item.name}
+                            </div>
+                            <div className="text-[9px] text-slate-400">
+                              {item.category} · Bond +{item.relBonus}
+                              {ownedQty > 0 ? ` · Bag ×${ownedQty}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onBuyCatalogItem(item.id)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-bold shrink-0 cursor-pointer"
+                          >
+                            {formatInr(item.priceInr)}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -929,7 +997,7 @@ export function SmartphoneModal({
                         Checked in: {hud.hotelBooking.hotelName}
                       </div>
                       <div className="text-[10px] text-slate-200">
-                        {hud.hotelBooking.roomName} · {hud.hotelBooking.ratePerNight} CR/night
+                        {hud.hotelBooking.roomName} · {formatInr(hud.hotelBooking.ratePerNight)}/night
                       </div>
                       <button
                         type="button"
@@ -973,7 +1041,7 @@ export function SmartphoneModal({
                             onClick={() => onBookHotelRoom(h.id, r.id)}
                             className="px-2.5 py-1 rounded-lg bg-violet-500 text-white text-[10px] font-semibold cursor-pointer shrink-0"
                           >
-                            Book {r.ratePerNight}
+                            {formatInr(r.ratePerNight)}
                           </button>
                         </div>
                       ))}
@@ -987,7 +1055,7 @@ export function SmartphoneModal({
                               onClick={() => onOrderRoomService(h.id, d.id)}
                               className="px-2 py-1 rounded bg-white/10 text-[9px] text-amber-200 cursor-pointer"
                             >
-                              {d.name} ({d.priceCr} CR)
+                              {d.name} ({formatInr(d.priceCr)})
                             </button>
                           ))}
                         </div>
@@ -1044,7 +1112,7 @@ export function SmartphoneModal({
                               onClick={() => onOrderRestaurantFood(r.id, d.id)}
                               className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-bold cursor-pointer"
                             >
-                              {d.priceCr} CR
+                              {formatInr(d.priceCr)}
                             </button>
                           </div>
                         ))}
@@ -1172,9 +1240,318 @@ export function SmartphoneModal({
                       onClick={onPayFines}
                       className="w-full py-2 rounded-xl bg-rose-500/25 border border-rose-400/50 text-xs font-semibold text-rose-100 cursor-pointer"
                     >
-                      Settle Traffic Fine ({hud.police.totalFines} CR)
+                      Settle Traffic Fine ({formatInr(hud.police.totalFines)})
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* JOBS */}
+              {currentViewApp === 'jobs' && (
+                <div className="space-y-2.5 text-left">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-teal-300">
+                      {ta ? 'வேலைகள் & வருமானம்' : 'Jobs & Contracts (₹)'}
+                    </span>
+                    <span className="tabular-nums text-slate-300">
+                      Done: {hud.jobsCompleted}
+                    </span>
+                  </div>
+                  {hud.activeJob && (
+                    <div
+                      className="p-2.5 rounded-xl border border-teal-400/50 space-y-1.5"
+                      style={{ backgroundColor: 'rgba(10, 42, 42, 0.88)' }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-teal-200">
+                          {hud.activeJob.job.title}
+                        </span>
+                        <span className="text-[10px] tabular-nums text-amber-300">
+                          {Math.ceil(hud.activeJob.timeLeftSec)}s
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-200">
+                        {hud.activeJob.stage === 'pickup' ? 'Pickup' : 'Drop-off'}:{' '}
+                        {hud.activeJob.stage === 'pickup'
+                          ? hud.activeJob.job.pickupName
+                          : hud.activeJob.job.dropoffName}{' '}
+                        · {hud.activeJob.distanceM}m
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onCancelJob}
+                        className="px-2.5 py-1 rounded bg-rose-500/25 border border-rose-400/50 text-[10px] text-rose-200 font-semibold cursor-pointer"
+                      >
+                        Cancel Job
+                      </button>
+                    </div>
+                  )}
+                  {JOBS_CATALOG.map((job) => {
+                    const catColor =
+                      job.category === 'legal'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : job.category === 'risky'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-rose-500/20 text-rose-300';
+                    const isRunning = hud.activeJob?.job.id === job.id;
+                    return (
+                      <div
+                        key={job.id}
+                        className="p-3 rounded-xl border border-white/12 space-y-1.5"
+                        style={{ backgroundColor: 'rgba(8, 13, 24, 0.88)' }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white">
+                              {ta ? job.tamilTitle : job.title}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-semibold ${catColor}`}>
+                                {job.category}
+                              </span>
+                              {job.wantedRisk > 0 && (
+                                <span className="text-[9px] text-rose-300">
+                                  {'★'.repeat(job.wantedRisk)} risk
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-xs font-bold text-amber-300 tabular-nums">
+                              {formatInr(job.payInr)}
+                            </div>
+                            <div className="text-[9px] text-slate-400">
+                              +{formatInr(job.tipBonusInr)} tip
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-slate-300 leading-snug">{job.description}</p>
+                        <button
+                          type="button"
+                          disabled={isRunning}
+                          onClick={() => {
+                            onStartJob(job.id);
+                            onClose();
+                          }}
+                          className={`w-full py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                            isRunning
+                              ? 'bg-white/10 text-slate-400 cursor-default'
+                              : 'bg-teal-500 text-slate-950'
+                          }`}
+                        >
+                          {isRunning ? 'Active on GPS' : 'Accept & Set GPS'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* COMPANION (PG-13 tasteful consenting-adult social & date system) */}
+              {currentViewApp === 'companion' && (
+                <div className="space-y-2.5 text-left">
+                  <div className="text-[10px] text-slate-300 leading-snug">
+                    Invite an adult companion to ride along, exchange gifts, and cruise to temples,
+                    beaches, cafés, or hotels (PG-13).
+                  </div>
+                  {COMPANION_DEFS.map((c) => {
+                    const score = hud.friendships[c.id] ?? 0;
+                    const tier = getRelationshipTier(score);
+                    const riding = hud.activeCompanionId === c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className="p-3 rounded-xl border border-white/12 space-y-2"
+                        style={{ backgroundColor: 'rgba(14, 12, 26, 0.88)' }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-white">
+                              {ta ? c.tamilName : c.name}
+                            </div>
+                            <div className="text-[9px] text-slate-400">
+                              {c.roleLabel} · {c.district}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[9px] font-semibold shrink-0">
+                            {tier} · {score}%
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full bg-rose-400"
+                            style={{ width: `${Math.min(100, Math.max(4, score))}%` }}
+                          />
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSetCompanion(riding ? null : c.id)}
+                            className={`flex-1 py-1.5 rounded-lg text-[10px] font-semibold cursor-pointer ${
+                              riding
+                                ? 'bg-white/15 text-white border border-white/25'
+                                : 'bg-rose-500 text-white'
+                            }`}
+                          >
+                            {riding ? 'Drop Off' : 'Ride Along'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onStartCall(c.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Call
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {hud.activeCompanionId && (
+                    <div
+                      className="p-3 rounded-xl border border-rose-400/35 space-y-2"
+                      style={{ backgroundColor: 'rgba(34, 14, 24, 0.85)' }}
+                    >
+                      <div className="text-[10px] font-semibold text-rose-200">
+                        Send Gift from Bag
+                      </div>
+                      {hud.inventory.length === 0 ? (
+                        <div className="text-[10px] text-slate-300">
+                          Bag empty — buy gifts in the Shopping app!
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {hud.inventory.map((it) => (
+                            <button
+                              key={it.id}
+                              type="button"
+                              onClick={() => onGiveCompanionGift(it.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-500/25 border border-rose-300/40 text-[10px] text-rose-100 font-medium cursor-pointer"
+                            >
+                              {it.name} (×{it.qty})
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="text-[10px] font-semibold text-amber-200 pt-1">
+                        Set GPS Outing
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {([
+                          ['spice', 'Spice Darbar'],
+                          ['marina_grand', 'Marina Grand'],
+                          ['srirangam', 'Srirangam'],
+                          ['beach', 'Marina Beach'],
+                        ] as const).map(([key, label]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => {
+                              onInviteCompanionDate(key);
+                              onClose();
+                            }}
+                            className="py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white cursor-pointer"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* LIVE NEWS FEED APP */}
+              {currentViewApp === 'news' && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-amber-200 px-1">
+                    {ta ? 'நேரலை செய்திகள்' : 'AMPERE Live City Feed'}
+                  </div>
+                  {hud.activeNews.length === 0 ? (
+                    <div className="text-[10px] text-slate-300 px-1">No breaking news right now.</div>
+                  ) : (
+                    hud.activeNews.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-xl border border-white/10 space-y-1"
+                        style={{ backgroundColor: 'rgba(10, 18, 30, 0.85)' }}
+                      >
+                        <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-orange-300 font-semibold">
+                          <span>{item.category}</span>
+                          <span className="text-slate-400">Live</span>
+                        </div>
+                        <div className="text-[11px] text-slate-100 leading-snug">
+                          {ta ? item.titleTa : item.titleEn}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* UPI BANK & ROADSIDE ASSISTANCE APP */}
+              {currentViewApp === 'bank' && (
+                <div className="space-y-2.5">
+                  <div
+                    className="p-3 rounded-xl border border-emerald-400/35 space-y-1"
+                    style={{ backgroundColor: 'rgba(8, 28, 22, 0.88)' }}
+                  >
+                    <div className="text-[10px] text-emerald-300 font-medium">Wallet / UPI Balance</div>
+                    <div className="text-lg font-bold text-white tabular-nums">{formatInr(hud.credits)}</div>
+                    <div className="text-[9px] text-slate-300">
+                      Reputation: <span className={hud.reputation >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{hud.reputation >= 0 ? `+${hud.reputation}` : hud.reputation}</span> · Health: {hud.playerHealth}%
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold text-amber-200 px-0.5">
+                      24×7 Roadside Assistance
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onCallTowTruck}
+                        className="py-2 px-3 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-100 text-[10px] font-semibold text-left cursor-pointer hover:bg-amber-500/30"
+                      >
+                        Call Tow Truck &amp; Full Repair (₹400–₹1,500)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onDeliverEmergencyFuel}
+                        className="py-2 px-3 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-100 text-[10px] font-semibold text-left cursor-pointer hover:bg-sky-500/30"
+                      >
+                        Order Emergency Fuel (+45L · ₹350)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onRepairFlatTire}
+                        className="py-2 px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-100 text-[10px] font-semibold text-left cursor-pointer hover:bg-emerald-500/30"
+                      >
+                        {hud.flatTire ? 'Fix Punctured Tire (₹120)' : 'Tires Healthy (₹120 on puncture)'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold text-slate-200 px-0.5">
+                      Recent UPI Transactions
+                    </div>
+                    {hud.transactionLog.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-white/10 text-[10px]"
+                        style={{ backgroundColor: 'rgba(10, 16, 26, 0.78)' }}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-slate-100 truncate">{tx.label}</div>
+                          <div className="text-[9px] text-slate-400 uppercase">{tx.category}</div>
+                        </div>
+                        <span className={`font-semibold tabular-nums shrink-0 ml-2 ${tx.amountInr >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                          {tx.amountInr >= 0 ? `+${formatInr(tx.amountInr)}` : formatInr(tx.amountInr)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

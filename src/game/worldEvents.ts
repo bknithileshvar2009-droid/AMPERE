@@ -14,6 +14,8 @@ export interface WorldEventsExpansion {
   getNearestVideoScreen: (playerPos: THREE.Vector3) => VideoScreenHudState | null;
   isNearEventGround: (playerPos: THREE.Vector3) => boolean;
   isNearMarriageHall: (playerPos: THREE.Vector3) => boolean;
+  triggerRallyPanic: () => void;
+  isRallyPanicActive: () => boolean;
   update: (dt: number, time: number, nightFactor: number, playerPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -204,8 +206,10 @@ export function buildWorldEvents(
   const dynamicTexs: THREE.Texture[] = [];
   const exploreSites: ExploreSiteDef[] = [];
   const bannerMeshes: THREE.Mesh[] = [];
-  const crowdFigures: { mesh: THREE.Object3D; baseY: number; phase: number }[] = [];
+  const laserCones: THREE.Mesh[] = [];
+  const crowdFigures: { mesh: THREE.Object3D; baseX: number; baseY: number; baseZ: number; phase: number; isRally?: boolean; isConcert?: boolean }[] = [];
   const videoPlayers: AnimatedVideoPlayer[] = [];
+  let rallyPanicTimer = 0;
 
   const regMat = <T extends THREE.Material>(m: T): T => {
     dynamicMats.push(m);
@@ -355,7 +359,7 @@ export function buildWorldEvents(
     hair.position.y = 1.53;
     g.add(legs, torso, head, hair);
     parent.add(g);
-    if (animate) crowdFigures.push({ mesh: g, baseY: y, phase });
+    if (animate) crowdFigures.push({ mesh: g, baseX: x, baseY: y, baseZ: z, phase, isRally: parent === group && Math.hypot(x, z - 476) < 42 });
     return g;
   };
 
@@ -789,6 +793,194 @@ export function buildWorldEvents(
   addVideoScreen('hotel_screen', 'Marina Grand Hotel', -180, 10.2, 187.5, 9.6, 5.4, 0, 1);
   addVideoScreen('midtown_screen', 'Midtown Bazaar LED', 14.5, 8.8, 22, 8.2, 4.6, -Math.PI / 2, 5);
 
+  // --- 9. VAYALUR DISTRICT: Lush Paddy Fields, Canal, Village Houses & Murugan Temple (-340, -290) ---
+  const vyX = -340;
+  const vyZ = -290;
+  const paddyMat = regMat(new THREE.MeshStandardMaterial({ color: 0x3f8f29, roughness: 0.92 }));
+  const paddyAltMat = regMat(new THREE.MeshStandardMaterial({ color: 0x52a332, roughness: 0.9 }));
+  const canalMat = regMat(new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.22, metalness: 0.35 }));
+  const tileRoofMat = regMat(new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.85 }));
+
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 3; col++) {
+      const pf = new THREE.Mesh(
+        new THREE.BoxGeometry(26, 0.28, 19),
+        (row + col) % 2 === 0 ? paddyMat : paddyAltMat
+      );
+      pf.position.set(vyX - 36 + col * 30, 0.08, vyZ - 32 + row * 22);
+      group.add(pf);
+    }
+  }
+  const canal = new THREE.Mesh(new THREE.BoxGeometry(98, 0.24, 6.5), canalMat);
+  canal.position.set(vyX - 6, 0.05, vyZ + 44);
+  group.add(canal);
+
+  // Vayalur Murugan Temple (stepped Dravidian Gopuram + gold kalasam + sanctum)
+  const vm = new THREE.Group();
+  vm.position.set(vyX + 26, 0.14, vyZ - 12);
+  group.add(vm);
+  const vmBase = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 22), creamMat);
+  vmBase.position.y = 2.1;
+  vm.add(vmBase);
+  const vmColors = [0xd97706, 0xc2410c, 0x0284c7, 0x15803d, 0xfacc15];
+  for (let tier = 0; tier < 4; tier++) {
+    const tW = 13 - tier * 2.2;
+    const tD = 7 - tier * 1.1;
+    const tierMesh = new THREE.Mesh(new THREE.BoxGeometry(tW, 2.4, tD), regMat(new THREE.MeshStandardMaterial({ color: vmColors[tier], roughness: 0.65 })));
+    tierMesh.position.set(0, 5.2 + tier * 2.3, -8.5);
+    vm.add(tierMesh);
+  }
+  for (let k = -2; k <= 2; k++) {
+    const kal = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.35, 8), goldMat);
+    kal.position.set(k * 1.1, 14.2, -8.5);
+    vm.add(kal);
+  }
+  addSignboard(vm, 'VAYALUR MURUGAN TEMPLE', 'வயலூர் சுப்பிரமணிய சுவாமி கோவில்', '#7c2d12', '#fef9c3', '#facc15', 0, 4.8, -11.3, 14, 2.8, Math.PI);
+
+  // Sloped tile-roof village house in Vayalur
+  for (const [hx, hz] of [[vyX - 38, vyZ + 56], [vyX - 10, vyZ + 56]]) {
+    const hw = new THREE.Mesh(new THREE.BoxGeometry(10, 4.2, 8), creamMat);
+    hw.position.set(hx, 2.2, hz);
+    const hr = new THREE.Mesh(new THREE.ConeGeometry(7.2, 3.2, 4), tileRoofMat);
+    hr.rotation.y = Math.PI / 4;
+    hr.position.set(hx, 5.8, hz);
+    group.add(hw, hr);
+  }
+
+  // --- 10. ALAGAR KOVIL SHRINE (Wear Black Mala & Collect Irumudi at -425, -85) ---
+  const akX = -425;
+  const akZ = -85;
+  const ak = new THREE.Group();
+  ak.position.set(akX, 0.14, akZ);
+  group.add(ak);
+  const akHall = new THREE.Mesh(new THREE.BoxGeometry(22, 5.5, 22), creamMat);
+  akHall.position.y = 2.75;
+  const akGop = new THREE.Mesh(new THREE.BoxGeometry(12, 9.5, 6), regMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.6 })));
+  akGop.position.set(0, 7.6, -9);
+  const akCap = new THREE.Mesh(new THREE.BoxGeometry(10.5, 1.6, 4.8), goldMat);
+  akCap.position.set(0, 12.8, -9);
+  const akLampL = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 2.6, 8), goldMat);
+  akLampL.position.set(-5.5, 1.3, -12.5);
+  const akLampR = akLampL.clone();
+  akLampR.position.x = 5.5;
+  ak.add(akHall, akGop, akCap, akLampL, akLampR);
+  addSignboard(ak, 'ALAGAR KOVIL · MALA RITUAL', 'அழகர் கோவில் · மாலை & இருமுடி', '#451a03', '#fef08a', '#f59e0b', 0, 5.0, -11.3, 18, 3.0, Math.PI);
+  addCrowdPerson(ak, 0, 0.1, -13.2, 0xfef3c7, 0x111827, 0.2, true); // Guru / Priest
+
+  // --- 11. ST. MARY'S CATHEDRAL CHURCH (-85, 392) & JAMIA CRESCENT MOSQUE (92, 392) ---
+  const ch = new THREE.Group();
+  ch.position.set(-85, 0.16, 452);
+  group.add(ch);
+  const chNave = new THREE.Mesh(new THREE.BoxGeometry(16, 9, 26), whiteMat);
+  chNave.position.y = 4.5;
+  const chTower = new THREE.Mesh(new THREE.BoxGeometry(6, 18, 6), whiteMat);
+  chTower.position.set(0, 9, -11);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.8, 0.45), goldMat);
+  crossV.position.set(0, 20, -11);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 0.45), goldMat);
+  crossH.position.set(0, 20.6, -11);
+  ch.add(chNave, chTower, crossV, crossH);
+  addSignboard(ch, "ST. MARY'S CATHEDRAL", 'புனித மேரி தேவாலயம்', '#1e293b', '#f8fafc', '#38bdf8', 0, 6.2, -13.4, 13, 2.2, Math.PI);
+
+  const mq = new THREE.Group();
+  mq.position.set(92, 0.16, 452);
+  group.add(mq);
+  const mqBody = new THREE.Mesh(new THREE.BoxGeometry(20, 8, 18), whiteMat);
+  mqBody.position.y = 4;
+  const mqDome = new THREE.Mesh(new THREE.SphereGeometry(5.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), regMat(new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.3, metalness: 0.35 })));
+  mqDome.position.set(0, 8, 0);
+  const minGeo = new THREE.CylinderGeometry(0.9, 1.25, 19, 10);
+  for (const sx of [-10.5, 10.5]) {
+    const min = new THREE.Mesh(minGeo, whiteMat);
+    min.position.set(sx, 9.5, -8.5);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.8, 8), goldMat);
+    tip.position.set(sx, 20.2, -8.5);
+    mq.add(min, tip);
+  }
+  mq.add(mqBody, mqDome);
+  addSignboard(mq, 'JAMIA CRESCENT MOSQUE', 'ஜாமியா மசூதி · Peace', '#064e3b', '#ecfdf5', '#34d399', 0, 5.8, -9.4, 15, 2.2, Math.PI);
+
+  // --- 12. LIVE CONCERT ARENA: Hiphop Tamizha (Adhi) & Anirudh (385, -290) ---
+  const caX = 385;
+  const caZ = -290;
+  const caStage = new THREE.Mesh(new THREE.BoxGeometry(36, 2.4, 16), steelMat);
+  caStage.position.set(caX, 1.2, caZ - 16);
+  const caRig = new THREE.Mesh(new THREE.BoxGeometry(38, 1.2, 1.2), steelMat);
+  caRig.position.set(caX, 16.5, caZ - 16);
+  group.add(caStage, caRig);
+  for (const sx of [-18, 18]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 16.5, 8), steelMat);
+    leg.position.set(caX + sx, 8.25, caZ - 16);
+    group.add(leg);
+  }
+  addVideoScreen('concert_led', 'Concert Arena LED', caX, 9.6, caZ - 22, 24, 10, 0, 0);
+  // Sweeping translucent laser cones
+  const laserColors = [0x38bdf8, 0xec4899, 0xa855f7, 0xfacc15];
+  for (let i = 0; i < 4; i++) {
+    const lCone = new THREE.Mesh(
+      new THREE.ConeGeometry(4.2, 24, 12, 1, true),
+      regMat(
+        new THREE.MeshBasicMaterial({
+          color: laserColors[i],
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+        })
+      )
+    );
+    lCone.position.set(caX - 12 + i * 8, 14, caZ - 14);
+    lCone.rotation.x = 0.55;
+    group.add(lCone);
+    laserCones.push(lCone);
+  }
+  for (let i = 0; i < 20; i++) {
+    const px = caX - 16 + (i % 5) * 8;
+    const pz = caZ - 2 + Math.floor(i / 5) * 5.2;
+    const colors = [0x38bdf8, 0xf43f5e, 0xfacc15, 0xa855f7, 0x22c55e];
+    const fig = addCrowdPerson(group, px, 0.16, pz, colors[i % colors.length], 0x111827, i * 0.55, true);
+    crowdFigures.push({ mesh: fig, baseX: px, baseY: 0.16, baseZ: pz, phase: i * 0.55, isConcert: true });
+  }
+
+  // --- 13. IPL CRICKET STADIUM: Dhoni / Virat Moments (420, 85) ---
+  const stX = 420;
+  const stZ = 85;
+  const turf = new THREE.Mesh(
+    new THREE.CylinderGeometry(38, 38, 0.35, 32),
+    regMat(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.88 }))
+  );
+  turf.position.set(stX, 0.14, stZ);
+  const pitch = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 0.12, 20),
+    regMat(new THREE.MeshStandardMaterial({ color: 0xd6b27c, roughness: 0.92 }))
+  );
+  pitch.position.set(stX, 0.32, stZ);
+  const bowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(49, 44, 15, 32, 1, true),
+    regMat(new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.65, side: THREE.DoubleSide }))
+  );
+  bowl.position.set(stX, 7.6, stZ);
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(49, 1.4, 8, 32),
+    whiteMat
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(stX, 15.1, stZ);
+  group.add(turf, pitch, bowl, rim);
+  // 4 Floodlight towers
+  for (const ang of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
+    const fx = stX + Math.cos(ang) * 52;
+    const fz = stZ + Math.sin(ang) * 52;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.1, 34, 8), steelMat);
+    mast.position.set(fx, 17, fz);
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(7.5, 4.2, 1.6), warmLightMat);
+    bank.position.set(fx, 34, fz);
+    bank.lookAt(stX, 0, stZ);
+    group.add(mast, bank);
+  }
+  addVideoScreen('ipl_board', 'IPL Scoreboard · Dhoni / Virat', stX, 16.5, stZ - 48, 16, 7.5, 0, 3);
+
   const setEventTheme = (themeId: EventThemeId) => {
     const def = PUBLIC_EVENT_THEMES.find((t) => t.id === themeId) ?? PUBLIC_EVENT_THEMES[0];
     stageBackdropMat.color.setHex(def.bannerHex);
@@ -816,15 +1008,37 @@ export function buildWorldEvents(
     redCrossMat.color.setHex(flash ? 0xff2222 : 0x660808);
     blueStrobeMat.color.setHex(flash ? 0x0b2566 : 0x3b82f6);
 
-    // Gentle wind sway on cloth banners
+    // Gentle wind sway on cloth banners & concert laser sweeps
     for (let i = 0; i < bannerMeshes.length; i++) {
       bannerMeshes[i].rotation.x = Math.sin(time * 2.1 + i) * 0.08;
     }
+    for (let i = 0; i < laserCones.length; i++) {
+      laserCones[i].rotation.z = Math.sin(time * (1.8 + i * 0.35) + i) * 0.52;
+      laserCones[i].rotation.x = 0.52 + Math.cos(time * 1.4 + i) * 0.18;
+    }
 
-    // Subtle festive crowd bounce (wedding & public rally)
+    // Rally panic timer decay
+    if (rallyPanicTimer > 0) rallyPanicTimer = Math.max(0, rallyPanicTimer - dt);
+
+    // Subtle festive crowd bounce, BPM concert jump, or dynamic non-graphic rally panic scattering
+    const panicFactor = Math.min(1, rallyPanicTimer / 4);
     for (let i = 0; i < crowdFigures.length; i++) {
       const f = crowdFigures[i];
-      f.mesh.position.y = f.baseY + Math.abs(Math.sin(time * 2.2 + f.phase)) * 0.09;
+      if (f.isRally && rallyPanicTimer > 0) {
+        const dirX = f.baseX >= 0 ? 1 : -1;
+        const spread = (1 - panicFactor) * 14 + 4 + (i % 4) * 1.4;
+        const targetX = f.baseX + dirX * spread;
+        const targetZ = f.baseZ - (6 + (i % 5) * 2.2);
+        f.mesh.position.x = THREE.MathUtils.damp(f.mesh.position.x, targetX, 2.2, dt);
+        f.mesh.position.z = THREE.MathUtils.damp(f.mesh.position.z, targetZ, 2.2, dt);
+        f.mesh.position.y = f.baseY + Math.abs(Math.sin(time * 9.5 + f.phase)) * 0.22;
+      } else if (f.isConcert) {
+        f.mesh.position.y = f.baseY + Math.abs(Math.sin(time * 7.2 + f.phase)) * 0.34;
+      } else {
+        f.mesh.position.x = THREE.MathUtils.damp(f.mesh.position.x, f.baseX, 1.5, dt);
+        f.mesh.position.z = THREE.MathUtils.damp(f.mesh.position.z, f.baseZ, 1.5, dt);
+        f.mesh.position.y = f.baseY + Math.abs(Math.sin(time * 2.2 + f.phase)) * 0.09;
+      }
     }
 
     // Distance-gated animated video screens (pause distant screens for Android performance!)
@@ -893,6 +1107,10 @@ export function buildWorldEvents(
     getNearestVideoScreen,
     isNearEventGround: (p: THREE.Vector3) => Math.hypot(p.x - evX, p.z - evZ) < 38,
     isNearMarriageHall: (p: THREE.Vector3) => Math.hypot(p.x - mhX, p.z - mhZ) < 36,
+    triggerRallyPanic: () => {
+      rallyPanicTimer = 18;
+    },
+    isRallyPanicActive: () => rallyPanicTimer > 0,
     update,
     dispose: () => {
       group.traverse((obj) => {

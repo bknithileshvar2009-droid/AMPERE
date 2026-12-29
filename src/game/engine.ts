@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { createAnimalSystem, AnimalSystem } from './animals';
 import { SoundEngine } from './audio';
-import { buildCity, CITY_LIMIT, CityWorld } from './city';
+import { buildCity, CITY_LIMIT, CityWorld, ROAD_COORDS } from './city';
 import {
   formatMemoryNote,
   getChoicesForNpc,
@@ -15,22 +15,30 @@ import {
 } from './dialogue';
 import { createEnvironment, EnvironmentSystem } from './environment';
 import {
+  COMPANION_DEFS,
+  formatInr,
+  getRelationshipTier,
   getScheduleLabel,
   HOTEL_LISTINGS,
   HOUSE_PROPERTIES,
+  JOBS_CATALOG,
   PHONE_CONTACTS,
   PUBLIC_EVENT_THEMES,
+  REACTION_LIBRARY,
   RESTAURANT_LISTINGS,
+  SHOP_CATALOG_INR,
   WORLD_TRANSIT_MARKERS,
 } from './lifeSimData';
 import { createCheckpointVisual, CheckpointVisual, MISSIONS } from './missions';
+import { MusicManager } from './music';
 import { createNpcSystem, NpcSystem } from './npcs';
-import { speakNpcLine, stopSpeech } from './speech';
+import { getSpeechSupport, speakNpcLine, stopSpeech, tryPlayDialogueMp3 } from './speech';
 import { clearSaveData, loadSaveData, persistSaveData } from './storage';
 import { createTextureLibrary, TextureLibrary } from './textures';
 import { createTrafficSystem, TrafficSystem } from './traffic';
 import {
   ActiveCallState,
+  ActiveJobState,
   AppLanguage,
   BusinessDef,
   CameraMode,
@@ -42,16 +50,20 @@ import {
   GpsWaypoint,
   GraphicsQuality,
   HudSnapshot,
+  JobDef,
   LOW_FUEL_PCT,
   MapMarker,
   MeetupTask,
   MissionId,
+  MusicSlotId,
   NpcInteractionState,
   NpcProfile,
   PhoneThemeId,
   PoliceState,
+  ReactionToast,
   SaveData,
   ShoppingCategory,
+  SteeringStyle,
   UPGRADE_COSTS,
   VehicleCustomization,
   VehicleMode,
@@ -114,6 +126,7 @@ export class SkylineEngine {
   private playerRig!: PlayerVehicleRig;
   private checkpointVisual!: CheckpointVisual;
   private sound = new SoundEngine();
+  private music = new MusicManager();
 
   private save: SaveData;
   private phase: GamePhase = 'loading';
@@ -175,9 +188,38 @@ export class SkylineEngine {
     alertTimer: 0,
     totalFines: 0,
     radioMessage: null,
+    singamActive: false,
+    encounterActive: false,
+    violationCount: 0,
+    arrestProgress: 0,
+    escapeCooldownSec: 0,
   };
   private policeCooldown = 0;
+  private redLightCooldown = 0;
+  private overspeedReactCooldown = 0;
+  private hitPoliceCooldown = 0;
+  private hornCooldown = 0;
+  private impactCooldown = 0;
+  private sabarimalaiGateToastCooldown = 0;
+  private tamilVoiceAvailable = false;
+  private activeEventLabel: string | null = null;
+  private musicCheckAccum = 0;
   private lastBellDistrict = '';
+  private wetFactorNow = 0;
+  private weatherCycleTimer = 95;
+  private lowFuelWarned = false;
+  private steamEmitTimer = 0;
+  private floodedRoadNow = false;
+  private stormPausedEvents = false;
+  private disguiseTimer = 0;
+  private hospitalRecoveryActive = false;
+  private hospitalRecoveryBill = 0;
+  private adaptiveScale = 1.0;
+  private activeJob: ActiveJobState | null = null;
+  private nearJobMarker: JobDef | null = null;
+  private reactionToast: ReactionToast | null = null;
+  private reactionTimer = 0;
+  private reactionCooldown = 0;
   private activeCall: ActiveCallState | null = null;
   private callTickAccum = 0;
   private orderTickAccum = 0;
@@ -225,6 +267,9 @@ export class SkylineEngine {
   private titleOrbitAngle = 0.65;
   private garageOrbitAngle = 0.72;
   private garageDragging = false;
+  private playDragging = false;
+  private camOrbitYaw = 0;
+  private camOrbitTimer = 0;
   private lastPointerX = 0;
 
   // Loop & pacing
@@ -273,6 +318,9 @@ export class SkylineEngine {
       if (this.phase === 'garage') {
         this.garageDragging = true;
         this.lastPointerX = e.clientX;
+      } else if (this.phase === 'playing' && e.button === 0) {
+        this.playDragging = true;
+        this.lastPointerX = e.clientX;
       }
     };
     this.handlePointerMoveBound = (e: PointerEvent) => {
@@ -280,10 +328,16 @@ export class SkylineEngine {
         const dx = e.clientX - this.lastPointerX;
         this.lastPointerX = e.clientX;
         this.garageOrbitAngle -= dx * 0.008;
+      } else if (this.phase === 'playing' && this.playDragging) {
+        const dx = e.clientX - this.lastPointerX;
+        this.lastPointerX = e.clientX;
+        this.camOrbitYaw = THREE.MathUtils.clamp(this.camOrbitYaw - dx * 0.0055, -2.4, 2.4);
+        this.camOrbitTimer = 2.0;
       }
     };
     this.handlePointerUpBound = () => {
       this.garageDragging = false;
+      this.playDragging = false;
     };
 
     this.boot();
@@ -311,6 +365,7 @@ export class SkylineEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
+      preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -329,8 +384,8 @@ export class SkylineEngine {
       const ch = Math.max(1, this.container.clientHeight);
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      // Selective subtle bloom only for bright emissives (headlights, lamps, Tamil LED boards)
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.24, 0.35, 0.94);
+      // Selective subtle bloom only for bright emissives (headlights, lamps, Tamil LED boards, lasers)
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.28, 0.36, 0.92);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
@@ -403,6 +458,9 @@ export class SkylineEngine {
     this.scene.add(this.waypointBeacon);
     this.city.setEventTheme(this.save.eventTheme);
     this.sound.setVolume(this.save.soundVolume);
+    this.music.setEnabled(this.save.musicEnabled);
+    this.music.setVolume(this.save.musicVolume);
+    this.music.setMuted(this.save.muted);
 
     this.particlePosArr = new Float32Array(this.maxParticles * 3);
     const pGeo = new THREE.BufferGeometry();
@@ -428,6 +486,13 @@ export class SkylineEngine {
 
     const trafficCount = this.qualityTrafficCount(this.save.quality);
     this.traffic = createTrafficSystem(this.scene, this.city, trafficCount);
+    this.traffic.onBlockedHonk = () => {
+      if (this.phase === 'playing' && this.hornCooldown <= 0) {
+        this.hornCooldown = 2.8;
+        this.sound.playHorn();
+        this.triggerReaction('honk', false);
+      }
+    };
     this.npcs = createNpcSystem(this.scene, this.city);
     this.animals = createAnimalSystem(this.scene, this.city);
     this.police.totalFines = this.save.finesOwed;
@@ -448,6 +513,12 @@ export class SkylineEngine {
     window.addEventListener('pointermove', this.handlePointerMoveBound);
     window.addEventListener('pointerup', this.handlePointerUpBound);
 
+    this.tamilVoiceAvailable = getSpeechSupport().hasTamilVoice;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+        this.tamilVoiceAvailable = getSpeechSupport().hasTamilVoice;
+      });
+    }
     this.pushLoading(100, 'Ready for departure');
     this.phase = 'title';
     this.emitHud();
@@ -462,10 +533,11 @@ export class SkylineEngine {
 
   private applyRendererTuning(): void {
     const q = this.save.quality;
-    const basePr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, q === 'ultra' ? 2.0 : 1.75);
+    const capPr = q === 'ultra' ? 2.0 : q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1.0;
+    const basePr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, capPr);
     const scaledPr = this.isSoftwareGl
       ? 1
-      : Math.max(0.55, Math.min(2.0, basePr * this.save.resolutionScale));
+      : Math.max(0.65, Math.min(2.0, basePr * this.save.resolutionScale * this.adaptiveScale));
     this.renderer.setPixelRatio(scaledPr);
     const cw = Math.max(1, this.container.clientWidth);
     const ch = Math.max(1, this.container.clientHeight);
@@ -586,6 +658,7 @@ export class SkylineEngine {
     if (code === 'KeyC' && !this.isWalking) this.toggleCamera();
     if (code === 'KeyG' && !this.isWalking) this.openGarage();
     if (code === 'KeyM') this.toggleMute();
+    if (code === 'KeyH') this.honkHorn();
     if (code === 'KeyV') this.toggleExploreSite();
     if (code === 'KeyB' && this.nearBell) this.ringTempleBell();
     if (code === 'KeyE') {
@@ -594,6 +667,7 @@ export class SkylineEngine {
       else if (this.nearBusiness && !this.isWalking) this.openBusinessPanel();
       else if (this.nearBell) this.ringTempleBell();
       else if (this.nearExploreSite && !this.isWalking) this.toggleExploreSite();
+      else if (this.nearJobMarker && !this.activeJob) this.startJob(this.nearJobMarker.id);
     }
     if (code === 'KeyR' && this.isWrecked) this.repairAndResetVehicle();
   }
@@ -637,12 +711,72 @@ export class SkylineEngine {
     if (this.fpsTimer >= 2.0) {
       const fps = this.fpsSamples / this.fpsTimer;
       this.fpsWarning = !this.isSoftwareGl && fps < 26 && this.save.quality !== 'low';
+      // Adaptive pixelRatio scaling for steady mobile frame rates
+      if (!this.isSoftwareGl && this.phase === 'playing') {
+        if (fps < 28 && this.adaptiveScale > 0.78) {
+          this.adaptiveScale = Math.max(0.75, this.adaptiveScale - 0.1);
+          this.applyRendererTuning();
+        } else if (fps > 50 && this.adaptiveScale < 1.0) {
+          this.adaptiveScale = Math.min(1.0, this.adaptiveScale + 0.08);
+          this.applyRendererTuning();
+        }
+      }
       this.fpsSamples = 0;
       this.fpsTimer = 0;
     }
 
-    if (this.save.autoCycleTime && this.phase === 'playing') {
-      this.save.timeOfDay = (this.save.timeOfDay + dt * 0.085) % 24;
+    // Automatic living weather cycle (Clear -> Cloudy -> Rain -> Storm)
+    if (this.phase === 'playing') {
+      this.weatherCycleTimer -= dt;
+      if (this.weatherCycleTimer <= 0) {
+        this.weatherCycleTimer = 90 + Math.random() * 45;
+        const seq: WeatherMode[] = ['clear', 'cloudy', 'rain', 'storm'];
+        const nextW = seq[(seq.indexOf(this.save.weather) + 1) % seq.length];
+        this.save.weather = nextW;
+        if (nextW === 'storm') {
+          this.stormPausedEvents = true;
+          this.pushNews('Heavy Monsoon Storm Alert! Open-air rallies & concerts paused.', 'கடுமையான புயல் எச்சரிக்கை! திறந்தவெளி நிகழ்ச்சிகள் ஒத்திவைப்பு.', 'weather');
+          this.showBanner('Storm Alert: Rallies & concerts paused. Watch for flooded roads!');
+        } else if (nextW === 'rain') {
+          this.stormPausedEvents = false;
+          this.pushNews('Monsoon rain moving across Trichy & Vayalur. Roads slippery.', 'திருச்சி, வயலூரில் மழை! சாலைகளில் கவனமாக ஓட்டுங்கள்.', 'weather');
+          this.showBanner('Monsoon Rain Started · Grip reduced');
+        } else {
+          this.stormPausedEvents = false;
+          if (nextW === 'clear') {
+            this.pushNews('Skies cleared! Tea kadai crowds & rallies resuming.', 'வானம் தெளிந்தது! டீக்கடைகள் மற்றும் நிகழ்வுகள் மீண்டும் துவக்கம்.', 'weather');
+          }
+        }
+        persistSaveData(this.save);
+      }
+      if (this.disguiseTimer > 0) this.disguiseTimer = Math.max(0, this.disguiseTimer - dt);
+    }
+
+    // Locked natural automatic day/night cycle (Dawn -> Midday -> Golden Hour -> Night)
+    this.save.autoCycleTime = true;
+    if (this.phase === 'playing') {
+      const prevTime = this.save.timeOfDay;
+      const nextTime = (prevTime + dt * 0.032) % 24;
+      this.save.timeOfDay = nextTime;
+      if (nextTime < prevTime) {
+        this.save.dayCount = (this.save.dayCount ?? 1) + 1;
+        // Advance in-game year every 30 days & hold Tamil Nadu election cycle every 4 years
+        if (this.save.dayCount % 30 === 1) {
+          this.save.yearCount = (this.save.yearCount ?? 2026) + 1;
+          if (this.save.yearCount >= (this.save.electionYear ?? 2026) + 4) {
+            this.save.electionYear = this.save.yearCount;
+            const parties: EventThemeId[] = ['tvk', 'dmk', 'aiadmk', 'ntk', 'bjp'];
+            const nextParty = parties[Math.floor(this.save.yearCount / 4) % parties.length];
+            this.save.rulingParty = nextParty;
+            this.save.eventTheme = nextParty;
+            this.city?.setEventTheme?.(nextParty);
+            this.activeEventLabel = `Election ${this.save.yearCount} · ${nextParty.toUpperCase()} Rally!`;
+            this.showBanner(`TN Election ${this.save.yearCount}! New mandate: ${nextParty.toUpperCase()}`);
+            this.sound.playRadioBeep();
+          }
+        }
+        persistSaveData(this.save);
+      }
     }
 
     if (this.missionBannerTimer > 0) {
@@ -654,6 +788,18 @@ export class SkylineEngine {
       this.fullTankTimer -= dt;
       if (this.fullTankTimer <= 0) this.fullTankNotice = false;
     }
+
+    if (this.reactionTimer > 0) {
+      this.reactionTimer -= dt;
+      if (this.reactionTimer <= 0) this.reactionToast = null;
+    }
+    if (this.reactionCooldown > 0) this.reactionCooldown -= dt;
+    if (this.hornCooldown > 0) this.hornCooldown -= dt;
+    if (this.overspeedReactCooldown > 0) this.overspeedReactCooldown -= dt;
+    if (this.redLightCooldown > 0) this.redLightCooldown -= dt;
+    if (this.hitPoliceCooldown > 0) this.hitPoliceCooldown -= dt;
+    if (this.impactCooldown > 0) this.impactCooldown -= dt;
+    if (this.sabarimalaiGateToastCooldown > 0) this.sabarimalaiGateToastCooldown -= dt;
 
     let simDt = dt;
     if (this.hitstopTimer > 0) {
@@ -679,14 +825,41 @@ export class SkylineEngine {
     }
 
     _focusPos.copy(activeFocus);
-    const { nightFactor, wetFactor } = this.env.update({
+    const { nightFactor, wetFactor, exposure } = this.env.update({
       dt,
       time: this.elapsedTime,
       timeOfDay: this.save.timeOfDay,
       weather: this.save.weather,
       focusPos: _focusPos,
-      onThunder: () => this.sound.playThunder(),
+      onThunder: () => {
+        this.sound.playThunder();
+        this.shakeIntensity = Math.min(0.45, this.shakeIntensity + 0.16);
+      },
     });
+    this.wetFactorNow = wetFactor;
+    if (this.renderer) {
+      this.renderer.toneMappingExposure = THREE.MathUtils.damp(
+        this.renderer.toneMappingExposure,
+        exposure,
+        1.8,
+        dt
+      );
+    }
+
+    // Bonnet steam (<60%) and dark smoke / hazard spark (<30%) feedback
+    if (this.phase === 'playing' && !this.isWalking && this.integrity < 60) {
+      this.steamEmitTimer -= dt;
+      if (this.steamEmitTimer <= 0) {
+        this.steamEmitTimer = this.integrity < 30 ? 0.18 : 0.45;
+        this.spawnSparks(this.carPos, this.integrity < 30 ? 3 : 1);
+      }
+    }
+
+    // Check low-lying flooded road section during heavy storms
+    this.floodedRoadNow =
+      this.save.weather === 'storm' &&
+      Math.hypot(this.carPos.x - -120, this.carPos.z - 0) < 42 &&
+      this.carPos.y < 1.2;
 
     this.city.update(dt, this.elapsedTime, nightFactor, wetFactor, _focusPos);
     this.checkpointVisual.update(this.elapsedTime);
@@ -697,7 +870,15 @@ export class SkylineEngine {
         this.waypointBeacon.rotation.y = this.elapsedTime * 0.9;
       }
     }
-    this.traffic?.setPursuitMode(this.police.wanted);
+    this.traffic?.setPursuitMode(this.police.wanted, this.police.wantedLevel);
+
+    // Context-aware MusicManager selection (procedural fallback + /assets/audio/*.mp3 slots)
+    this.musicCheckAccum += dt;
+    if (this.musicCheckAccum >= 0.45 && this.phase === 'playing') {
+      this.musicCheckAccum = 0;
+      const desiredSlot = this.pickContextMusicSlot();
+      this.music.setSlot(desiredSlot);
+    }
 
     // Tick simulated phone call duration
     if (this.activeCall && this.activeCall.status === 'connected') {
@@ -865,6 +1046,7 @@ export class SkylineEngine {
       1
     );
     this.control.boost = kBoost || this.control.touchBoost;
+    this.control.handbrake = Boolean(this.control.touchHandbrake || (this.mode === 'drive' && this.keys.has('KeyH')));
   }
 
   private updateSimulation(dt: number): void {
@@ -1066,31 +1248,50 @@ export class SkylineEngine {
       }
     }
 
-    if (this.mode === 'drive' && !this.isAutoTakingOff && !this.isAutoLanding) {
-      // If empty, gentle limp crawl (28 km/h) so player can coast to a nearby pump
-      const fuelCapScale = hasFuel ? 1.0 : 0.22;
-      const maxSpeed = 48 * speedBonus * (boosting ? 1.28 : 1.0) * fuelCapScale;
-      const accelForce = (boosting ? 34 : 24) * speedBonus * (hasFuel ? 1.0 : 0.35);
-      const netDrive = this.isRefueling ? 0 : this.control.throttle;
-      const netBrake = this.isRefueling ? 1 : this.control.brake;
+    // Single chime when crossing below 15% fuel reserve
+    const fuelPctNow = (this.save.fuelL / FUEL_CAPACITY_L) * 100;
+    if (fuelPctNow < 15 && !this.lowFuelWarned) {
+      this.lowFuelWarned = true;
+      this.sound.playRadioBeep();
+      this.showBanner('Low Fuel Reserve (<15%) · Visit Pump or Order Petrol Can');
+    } else if (fuelPctNow >= 20) {
+      this.lowFuelWarned = false;
+    }
 
+    if (this.mode === 'drive' && !this.isAutoTakingOff && !this.isAutoLanding) {
+      // Engine breakdown (0%) stalls completely; <30% cuts top speed by 25%; flat tire pulls steering slightly
+      const engineDead = Boolean(this.save.engineDead || this.integrity <= 0);
+      const dmgCap = this.integrity < 30 ? 0.75 : 1.0;
+      const fuelCapScale = hasFuel ? 1.0 : 0.0;
+      const floodCap = this.floodedRoadNow ? 0.62 : 1.0;
+      const maxSpeed = engineDead ? 0 : 48 * speedBonus * (boosting ? 1.28 : 1.0) * dmgCap * floodCap * (hasFuel ? 1.0 : 0.14);
+      const accelForce = engineDead ? 0 : (boosting ? 34 : 24) * speedBonus * fuelCapScale * dmgCap;
+      const netDrive = this.isRefueling || engineDead ? 0 : this.control.throttle;
+      const netBrake = this.isRefueling || engineDead ? 1 : this.control.brake;
+
+      const handbraking = Boolean(this.control.handbrake);
       let nextFwd = fwdSpeed;
-      if (netDrive > 0.01) {
+      if (handbraking) {
+        nextFwd = THREE.MathUtils.damp(nextFwd, 0, 5.2, dt);
+      } else if (netDrive > 0.01 && hasFuel) {
         nextFwd += netDrive * accelForce * dt;
       } else if (netBrake > 0.01) {
         if (fwdSpeed > 1.5) nextFwd -= netBrake * 38 * dt;
-        else nextFwd -= netBrake * 15 * dt;
+        else nextFwd -= netBrake * (hasFuel && !engineDead ? 15 : 8) * dt;
       } else {
-        nextFwd = THREE.MathUtils.damp(nextFwd, 0, 1.35, dt);
+        // Empty tank sputters & coasts to a stop cleanly (no instant freeze)
+        nextFwd = THREE.MathUtils.damp(nextFwd, 0, hasFuel ? 1.35 : 0.75, dt);
       }
-      nextFwd = THREE.MathUtils.clamp(nextFwd, -18, maxSpeed);
+      nextFwd = THREE.MathUtils.clamp(nextFwd, engineDead ? 0 : -18, maxSpeed);
 
       const turnDir = nextFwd >= -0.2 ? 1 : -1;
       const turnFactor = Math.min(1, Math.abs(nextFwd) / 7.5);
-      const steerRate = 1.95 * (1 - Math.min(0.45, Math.abs(nextFwd) / 85));
-      this.carYaw += this.control.steer * steerRate * turnFactor * turnDir * dt;
+      const steerRate = (handbraking ? 2.55 : 1.95) * (1 - Math.min(0.45, Math.abs(nextFwd) / 85));
+      const flatPull = this.save.flatTire && Math.abs(nextFwd) > 3 ? 0.11 : 0;
+      this.carYaw += (this.control.steer + flatPull) * steerRate * turnFactor * turnDir * dt;
 
-      const grip = this.save.weather === 'clear' || this.save.weather === 'cloudy' ? 8.5 : 5.4;
+      const baseGrip = THREE.MathUtils.lerp(8.5, 4.4, this.wetFactorNow);
+      const grip = handbraking ? 2.1 : baseGrip;
       const nextLat = THREE.MathUtils.damp(latSpeed, 0, grip, dt);
 
       _forward.set(-Math.sin(this.carYaw), 0, -Math.cos(this.carYaw));
@@ -1249,7 +1450,90 @@ export class SkylineEngine {
       this.carVel.z = this.carVel.z * 0.45 + tHit.nz * 7;
       if (speedNow > 4) {
         this.applyDamage((speedNow * 0.42 + tHit.relSpeed * 0.25) * armorFactor, this.carPos);
+        if (speedNow > 8 && this.hitPoliceCooldown <= 0) {
+          this.hitPoliceCooldown = 5.5;
+          this.triggerReaction('nearMiss', false);
+          if (this.city?.isNearEventGround(this.carPos)) {
+            this.triggerRallyPanicNow();
+          }
+          const nearPol = this.traffic.getNearestPoliceDist(this.carPos);
+          if (nearPol < 85) {
+            this.escalatePolice(1, 'Vehicle Collision Hit', 600);
+          }
+        }
       }
+    }
+
+    // Speed-based NPC impact logic (<20 minor, 20-50 serious + 108 Ambulance, >50 critical + Wanted >=3)
+    if (this.npcs && this.mode === 'drive' && this.impactCooldown <= 0) {
+      const carSpeedKmh = Math.abs(this.carVel.length() * 3.6);
+      if (carSpeedKmh >= 6) {
+        const hit = this.npcs.checkVehicleImpact(this.carPos, carSpeedKmh, 2.2);
+        if (hit && hit.hit) {
+          this.impactCooldown = 1.1;
+          this.shakeIntensity = Math.min(1.0, this.shakeIntensity + (hit.severity === 'critical' ? 0.55 : hit.severity === 'serious' ? 0.3 : 0.12));
+          this.sound.playImpact(hit.severity === 'critical' ? 0.9 : hit.severity === 'serious' ? 0.55 : 0.25);
+          if (hit.severity === 'minor') {
+            this.showReactionToast(hit.npcName, 'Enna da idichitu pora?! Drive carefully!', 'என்னடா இடிச்சிட்டு போற?! பாத்து ஓட்டு!', true);
+            this.showBanner(`Minor bump with ${hit.npcName} (${Math.round(hit.speedKmh)} km/h)`);
+          } else if (hit.severity === 'serious') {
+            this.traffic.dispatchAmbulanceTo(hit.x, hit.z);
+            this.showReactionToast('Crowd Alert', 'Aiyo! Call 108 Ambulance right away!', 'ஐயோ! உடனே 108 ஆம்புலன்ஸ் கூப்பிடுங்க!', true);
+            this.escalatePolice(1, `Hit & Injury (${Math.round(hit.speedKmh)} km/h)`, 1500);
+            this.showBanner(`Serious injury! 108 Ambulance dispatched to ${hit.npcName}`);
+          } else {
+            this.traffic.dispatchAmbulanceTo(hit.x, hit.z);
+            const targetStars = Math.max(3, (this.police.wantedLevel || 0) + 2);
+            this.escalatePolice(targetStars - (this.police.wantedLevel || 0), `Critical Crash (${Math.round(hit.speedKmh)} km/h)`, 4000);
+            this.music.playSlotPath('police/singam_chase.mp3', true);
+            this.showReactionToast('Emergency 108', 'Critical crash! Police task force alerted!', 'அவசர நிலை! போலீஸ் மற்றும் 108 விரைகிறது!', true);
+            this.showBanner(`CRITICAL CRASH! Crowd gathered · 108 & Police dispatched!`);
+          }
+        }
+      }
+    }
+
+    // Sabarimalai 18-Step Base Gate Check (Requires Black Mala + Irumudi from Alagar Kovil)
+    const distSabGate = Math.hypot(this.carPos.x - -525, this.carPos.z - 0);
+    if (distSabGate < 18 && this.carPos.x < -515) {
+      if (!this.save.malaiWorn || !this.save.irumudiCollected) {
+        this.carPos.x = -514.5;
+        this.carVel.x = Math.max(2, this.carVel.x);
+        if (this.sabarimalaiGateToastCooldown <= 0) {
+          this.sabarimalaiGateToastCooldown = 5.0;
+          this.showReactionToast(
+            'Ayyappa Priest',
+            'Wear Black Mala & Irumudi at Alagar Kovil first!',
+            'முதலில் அழகர் கோவிலில் கருப்பு மாலை மற்றும் இருமுடி எடுங்கள்!',
+            true
+          );
+          this.showBanner('18 Steps Closed: Visit Alagar Kovil for Mala & Irumudi (GPS set)');
+          this.setGpsWaypoint({
+            id: 'alagar_kovil_ritual',
+            label: 'Alagar Kovil (Wear Mala)',
+            tamilLabel: 'அழகர் கோவில்',
+            x: -425,
+            z: -85,
+            category: 'Temple',
+          });
+        }
+      }
+    }
+    const distSabSanctum = Math.hypot(this.carPos.x - -576, this.carPos.z - 0);
+    if (distSabSanctum < 18 && this.save.malaiWorn && !this.save.sabarimalaiCompleted) {
+      this.save.sabarimalaiCompleted = true;
+      this.save.stamina = 100;
+      this.save.hunger = 100;
+      this.integrity = 100;
+      this.sound.playBell();
+      this.showReactionToast(
+        'Sabarimalai Sanctum',
+        'Swamiye Saranam Ayyappa! Pilgrimage Blessed!',
+        'சுவாமியே சரணம் ஐயப்பா! யாத்திரை நிறைவடைந்தது!',
+        true
+      );
+      this.showBanner('Sabarimalai 18 Steps Completed! Full blessings & stamina restored.');
+      persistSaveData(this.save);
     }
 
     // Check Vertiport Landing Pads (auto-repair & recharge)
@@ -1287,10 +1571,14 @@ export class SkylineEngine {
         const flowRate = 55; // Litres per second animated filling
         const deltaL = Math.min(flowRate * dt, FUEL_CAPACITY_L - this.save.fuelL);
         if (deltaL > 0) {
-          this.save.fuelL += deltaL;
-          const cost = deltaL * foundStation.pricePerL * 0.25; // friendly game economy
+          const cost = deltaL * foundStation.pricePerL;
           if (this.save.credits >= cost) {
+            this.save.fuelL += deltaL;
             this.save.credits = Math.max(0, this.save.credits - cost);
+          } else {
+            this.isRefueling = false;
+            this.showBanner(`Insufficient balance (${formatInr(this.save.credits)}) · Refuelling paused`);
+            persistSaveData(this.save);
           }
         }
         if (this.save.fuelL >= FUEL_CAPACITY_L - 0.1) {
@@ -1318,7 +1606,7 @@ export class SkylineEngine {
       const dist = Math.hypot(this.carPos.x - lm.x, this.carPos.z - lm.z);
       if (dist < lm.radius && this.carPos.y < lm.y + 45) {
         this.save.discoveredLandmarks.push(lm.id);
-        this.save.credits += 150;
+        this.save.credits += 1500;
         if (
           lm.id === 'srirangam_temple' ||
           lm.id === 'thiruvanaikaval' ||
@@ -1329,7 +1617,7 @@ export class SkylineEngine {
         } else {
           this.sound.playCheckpoint(false);
         }
-        this.showBanner(`Landmark Discovered: ${lm.name} (+150 CR)`);
+        this.showBanner(`Landmark Discovered: ${lm.name} (+₹1,500)`);
         persistSaveData(this.save);
         this.notifyMapMarkers();
       }
@@ -1387,40 +1675,134 @@ export class SkylineEngine {
       if (this.carVel.length() > 4) this.activeNpc = null;
     }
 
-    // Indian Police & Traffic Rules Enforcement (ground mode)
+    // Gentle hunger & stamina progression (restored via Tea Kadai / Restaurants / Hotels)
+    this.save.hunger = Math.max(10, this.save.hunger - dt * 0.09);
+    const staminaDrain = this.control.boost ? 0.35 : this.isWalking ? 0.22 : 0.04;
+    this.save.stamina = Math.max(12, this.save.stamina - dt * staminaDrain);
+
+    // Nearby job pickup marker detection
+    let foundJob: JobDef | null = null;
+    if (!this.activeJob) {
+      for (const jb of JOBS_CATALOG) {
+        const d = Math.hypot(this.carPos.x - jb.pickupX, this.carPos.z - jb.pickupZ);
+        if (d < 22 && this.lastGroundClearance < 5) {
+          foundJob = jb;
+          break;
+        }
+      }
+    }
+    this.nearJobMarker = foundJob;
+
+    // Active job simulation (pickup -> dropoff -> payout)
+    this.updateActiveJob(dt);
+
+    // Indian Police & Traffic Rules Enforcement (1-5 Wanted Stars + Singam Officer)
     const speedKmhNow = this.carVel.length() * 3.6;
     const speedLimit = this.city.getSpeedLimitKmh(this.carPos.x, this.carPos.z);
     this.police.speedLimitKmh = speedLimit;
     if (this.policeCooldown > 0) this.policeCooldown -= dt;
-    if (this.police.alertTimer > 0) {
+    if (this.police.alertTimer > 0 && !this.police.encounterActive) {
       this.police.alertTimer -= dt;
       if (this.police.alertTimer <= 0) {
         this.police.wanted = false;
         this.police.wantedLevel = 0;
         this.police.reason = null;
         this.police.radioMessage = null;
+        this.police.singamActive = false;
+      }
+    }
+
+    // Companion / citizen Tamil overspeed reaction
+    if (this.mode === 'drive' && speedKmhNow > speedLimit + 42 && this.overspeedReactCooldown <= 0) {
+      this.overspeedReactCooldown = 14;
+      const comp = this.save.activeCompanionId
+        ? COMPANION_DEFS.find((c) => c.id === this.save.activeCompanionId)
+        : null;
+      if (comp) {
+        this.showReactionToast(comp.name, comp.fastReactEn, comp.fastReactTa, true);
+      } else {
+        this.triggerReaction('overspeed', true);
       }
     }
 
     if (this.mode === 'drive' && this.policeCooldown <= 0) {
       const nearPolDist = this.traffic.getNearestPoliceDist(this.carPos);
-      if (nearPolDist < 65 && speedKmhNow > speedLimit + 28) {
+      if (nearPolDist < 72 && speedKmhNow > speedLimit + 28) {
         const excess = speedKmhNow - speedLimit;
-        const level = excess > 75 ? 3 : excess > 48 ? 2 : 1;
-        const fine = level === 3 ? 120 : level === 2 ? 80 : 50;
-        this.police.wanted = true;
-        this.police.wantedLevel = level;
-        this.police.reason = `Speeding (${Math.round(speedKmhNow)} in ${speedLimit} zone)`;
-        this.police.fineAmount = fine;
-        this.police.alertTimer = 10 + level * 4;
-        this.police.radioMessage = `Unit 4 to Dispatch: Vehicle ${Math.round(speedKmhNow)} km/h in ${speedLimit} zone near ${districtNow}.`;
-        this.save.finesOwed += fine;
-        this.police.totalFines = this.save.finesOwed;
-        this.policeCooldown = 14;
-        this.sound.playRadioBeep();
-        this.sound.playSiren();
-        this.showBanner(`Traffic Police Notice (${level}★) · Fine ${fine} CR`);
-        persistSaveData(this.save);
+        const deltaStars = excess > 85 ? 2 : 1;
+        const fine = excess > 85 ? 1800 : excess > 50 ? 1000 : 500;
+        this.escalatePolice(
+          deltaStars,
+          `Overspeeding (${Math.round(speedKmhNow)} in ${speedLimit} zone)`,
+          fine
+        );
+        this.policeCooldown = 10;
+      }
+    }
+
+    // Red-light jump detection at main road intersections
+    if (this.mode === 'drive' && speedKmhNow > 32 && this.redLightCooldown <= 0) {
+      for (const ix of ROAD_COORDS) {
+        if (Math.abs(this.carPos.x - ix) > 9.5) continue;
+        for (const iz of ROAD_COORDS) {
+          if (Math.abs(this.carPos.z - iz) > 9.5) continue;
+          const phase = this.city.getTrafficLightPhase(ix, iz);
+          const headingNS = Math.abs(Math.cos(this.carYaw)) > Math.abs(Math.sin(this.carYaw));
+          const redNow = headingNS ? !phase.nsGreen && !phase.nsYellow : !phase.ewGreen && !phase.ewYellow;
+          if (redNow) {
+            this.redLightCooldown = 9;
+            this.sound.playWhistle();
+            this.triggerReaction('redLight', false);
+            this.escalatePolice(1, 'Red Light Jump', 500);
+          }
+          break;
+        }
+      }
+    }
+
+    // Active Police Escape Cooldown & Arrest Progress Countdown
+    const nearestPolForArrest = this.traffic.getNearestPoliceDist(this.carPos);
+    if (this.police.wanted && !this.police.encounterActive) {
+      if (nearestPolForArrest > 120) {
+        const nextEsc = Math.max(0, (this.police.escapeCooldownSec ?? 20) - dt);
+        this.police.escapeCooldownSec = nextEsc;
+        this.police.arrestProgress = Math.max(0, (this.police.arrestProgress ?? 0) - dt * 35);
+        if (nextEsc <= 0) {
+          this.police.wanted = false;
+          this.police.wantedLevel = 0;
+          this.police.reason = null;
+          this.police.radioMessage = null;
+          this.police.singamActive = false;
+          this.police.arrestProgress = 0;
+          this.police.escapeCooldownSec = 0;
+          this.showBanner('Evaded Police! Wanted level cleared.');
+        }
+      } else {
+        this.police.escapeCooldownSec = 20;
+        if (nearestPolForArrest < 12 && speedKmhNow < 5.5 && this.mode === 'drive') {
+          this.police.arrestProgress = Math.min(100, (this.police.arrestProgress ?? 0) + dt * 28.5);
+          if (this.police.arrestProgress >= 100) {
+            this.police.encounterActive = true;
+            this.sound.playWhistle();
+            this.triggerReaction('singam', true);
+            this.showBanner('BUSTED / Arrested! Pay fine, Surrender or Attempt Escape!');
+          }
+        } else {
+          this.police.arrestProgress = Math.max(0, (this.police.arrestProgress ?? 0) - dt * 22);
+        }
+      }
+    } else if (!this.police.wanted) {
+      this.police.arrestProgress = 0;
+      this.police.escapeCooldownSec = 0;
+    }
+
+    // Singam Special Officer encounter trigger at 4-5 stars when police close in
+    if (this.police.wanted && this.police.wantedLevel >= 4 && !this.police.encounterActive) {
+      if (nearestPolForArrest < 19 && speedKmhNow < 30 && this.mode === 'drive') {
+        this.police.encounterActive = true;
+        this.sound.playWhistle();
+        this.triggerReaction('singam', true);
+        this.showBanner('Singam Special Officer Blocked You! Surrender or Escape!');
       }
     }
 
@@ -1431,17 +1813,31 @@ export class SkylineEngine {
     const dmg = Math.max(0, Math.min(28, amount));
     if (dmg < 1.2) return;
     this.integrity = Math.max(0, this.integrity - dmg);
+    this.save.playerHealth = Math.max(0, (this.save.playerHealth ?? 100) - Math.round(dmg * 0.65));
     this.damageFlash = 1.0;
     this.shakeIntensity = Math.min(1.1, this.shakeIntensity + dmg * 0.06);
-    if (dmg > 8) this.hitstopTimer = 0.04;
+    if (dmg > 8) {
+      this.hitstopTimer = 0.04;
+      this.adjustReputation(-2);
+      // Small flat-tire puncture chance on hard impacts off-center/fast
+      if (!this.save.flatTire && Math.random() < 0.16) {
+        this.save.flatTire = true;
+        this.showBanner('Tire Punctured! Pulls left — repair via Phone or Puncture Shop (₹120)');
+      }
+    }
     this.sound.playImpact(dmg / 14);
     this.spawnSparks(pos, Math.min(22, Math.round(dmg * 1.6)));
 
     if (this.integrity <= 0) {
       this.integrity = 0;
+      this.save.engineDead = true;
       this.isWrecked = true;
-      this.showBanner('Critical Damage · Press Repair to Continue');
+      this.pushNews('Disabled vehicle reported on main road. Tow service en route.', 'சாலையில் வாகனம் பழுதடைந்தது. டோவ் சேவை விரைகிறது.', 'traffic');
+      this.showBanner('ENGINE DEAD · Exit on foot or call Tow Truck via Phone');
       this.emitHud();
+    }
+    if ((this.save.playerHealth ?? 100) <= 0 && !this.hospitalRecoveryActive) {
+      this.triggerHospitalRecovery();
     }
   }
 
@@ -1547,7 +1943,7 @@ export class SkylineEngine {
         ? 68
         : this.cameraMode === 'cinematic'
         ? 54
-        : 60 + Math.min(18, (speedMs / 65) * 16) + (this.control.boost ? 4 : 0);
+        : 62 + Math.min(12, (speedMs / 48) * 12) + (this.control.boost ? 3 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
       this.camera.updateProjectionMatrix();
@@ -1633,13 +2029,18 @@ export class SkylineEngine {
       return;
     }
 
-    // Third-person dynamic chase camera with adjustable distance
+    // Third-person dynamic chase camera with drag-to-orbit auto-recenter
+    if (!this.playDragging) {
+      if (this.camOrbitTimer > 0) this.camOrbitTimer -= dt;
+      else this.camOrbitYaw = THREE.MathUtils.damp(this.camOrbitYaw, 0, 3.2, dt);
+    }
     const isAir = this.mode !== 'drive';
     const baseDist = isAir ? 10.6 + Math.min(3.5, speedMs * 0.04) : 8.8 + Math.min(2.6, speedMs * 0.035);
     const dist = baseDist * camScale;
     const height = (isAir ? 3.8 : 3.2) * (0.85 + camScale * 0.15);
-    const backX = Math.sin(this.carYaw);
-    const backZ = Math.cos(this.carYaw);
+    const orbitYaw = this.carYaw + this.camOrbitYaw;
+    const backX = Math.sin(orbitYaw);
+    const backZ = Math.cos(orbitYaw);
 
     _camTargetPos.set(
       this.carPos.x + backX * dist,
@@ -1872,6 +2273,61 @@ export class SkylineEngine {
       nearEventGround,
       eventTheme: this.save.eventTheme,
       friendships: { ...this.save.friendships },
+      hunger: Math.round(this.save.hunger),
+      stamina: Math.round(this.save.stamina),
+      inventory: [...this.save.inventory],
+      jobsCompleted: this.save.jobsCompleted,
+      activeJob: this.activeJob ? { ...this.activeJob } : null,
+      activeCompanionId: this.save.activeCompanionId,
+      activeCompanionName: this.save.activeCompanionId
+        ? COMPANION_DEFS.find((c) => c.id === this.save.activeCompanionId)?.name ?? null
+        : null,
+      activeCompanionTier: this.save.activeCompanionId
+        ? getRelationshipTier(this.save.friendships[this.save.activeCompanionId] ?? 0)
+        : null,
+      musicEnabled: this.save.musicEnabled,
+      musicVolume: this.save.musicVolume,
+      activeMusicSlot: this.music.getStatus().slot,
+      activeMusicSource: this.music.getStatus().source,
+      steeringStyle: this.save.steeringStyle,
+      reactionToast: this.reactionToast ? { ...this.reactionToast } : null,
+      rallyPanicActive: this.city?.isRallyPanicActive?.() ?? false,
+      nearJobMarker: this.nearJobMarker,
+      malaiWorn: Boolean(this.save.malaiWorn),
+      irumudiCollected: Boolean(this.save.irumudiCollected),
+      sabarimalaiCompleted: Boolean(this.save.sabarimalaiCompleted),
+      dayCount: this.save.dayCount ?? 1,
+      yearCount: this.save.yearCount ?? 2026,
+      electionYear: this.save.electionYear ?? 2026,
+      rulingParty: this.save.rulingParty ?? 'tvk',
+      activeEventLabel: this.activeEventLabel,
+      nearConcertArena: Math.hypot((this.isWalking ? this.walkerPos.x : this.carPos.x) - 385, (this.isWalking ? this.walkerPos.z : this.carPos.z) - -290) < 65,
+      nearCricketStadium: Math.hypot((this.isWalking ? this.walkerPos.x : this.carPos.x) - 420, (this.isWalking ? this.walkerPos.z : this.carPos.z) - 85) < 80,
+      nearSabarimalaiGate: Math.hypot((this.isWalking ? this.walkerPos.x : this.carPos.x) - -525, (this.isWalking ? this.walkerPos.z : this.carPos.z) - 0) < 30,
+      nearAlagarTemple: Math.hypot((this.isWalking ? this.walkerPos.x : this.carPos.x) - -425, (this.isWalking ? this.walkerPos.z : this.carPos.z) - -85) < 38,
+      tamilVoiceAvailable: this.tamilVoiceAvailable,
+      reputation: this.save.reputation ?? 10,
+      playerHealth: this.save.playerHealth ?? 100,
+      flatTire: Boolean(this.save.flatTire),
+      engineDead: Boolean(this.save.engineDead || this.integrity <= 0),
+      petrolCanLiters: this.save.petrolCanLiters ?? 0,
+      wetFactor: this.wetFactorNow,
+      floodedRoad: this.floodedRoadNow,
+      stormPausedEvents: this.stormPausedEvents,
+      lawyerAvailable: (this.save.reputation ?? 0) >= 35 || this.save.jobsCompleted >= 2,
+      disguiseActive: this.disguiseTimer > 0,
+      hospitalRecoveryActive: this.hospitalRecoveryActive,
+      hospitalRecoveryBill: this.hospitalRecoveryBill,
+      activeNews: [...(this.save.activeNews ?? [])],
+      transactionLog: [...(this.save.transactionLog ?? [])],
+      blockedZones: [
+        ...(this.save.weather === 'storm'
+          ? [{ id: 'flood_underpass', label: 'Flooded Underpass', x: -120, z: 0, radius: 42, kind: 'flood' as const }]
+          : []),
+        ...(this.city?.isRallyPanicActive?.()
+          ? [{ id: 'rally_block', label: 'Rally Crowd Block', x: 0, z: 476, radius: 55, kind: 'rally' as const }]
+          : []),
+      ],
     });
   }
 
@@ -1879,12 +2335,16 @@ export class SkylineEngine {
 
   public startPlay(): void {
     this.sound.unlock(this.save.muted);
+    this.music.unlock();
     this.phase = 'playing';
     this.emitHud();
   }
 
   public setPhase(phase: GamePhase): void {
-    if (phase === 'playing') this.sound.unlock(this.save.muted);
+    if (phase === 'playing') {
+      this.sound.unlock(this.save.muted);
+      this.music.unlock();
+    }
     this.phase = phase;
     if (phase !== 'playing') this.keys.clear();
     this.emitHud();
@@ -1937,7 +2397,7 @@ export class SkylineEngine {
     const act = biz.actions.find((a) => a.id === actionId);
     if (!act) return;
     if (act.cost > 0 && this.save.credits < act.cost) {
-      this.businessFeedback = `Need ${act.cost} CR for ${act.label}.`;
+      this.businessFeedback = `Need ${formatInr(act.cost)} for ${act.label}.`;
       this.emitHud();
       return;
     }
@@ -1954,13 +2414,15 @@ export class SkylineEngine {
         this.police.wantedLevel = 0;
         this.police.reason = null;
         this.police.radioMessage = null;
+        this.police.singamActive = false;
+        this.police.encounterActive = false;
         this.businessFeedback =
           this.save.finesOwed <= 0
-            ? `Settled ${pay} CR fine. Record cleared!`
-            : `Paid ${pay} CR. ${this.save.finesOwed} CR remaining.`;
+            ? `Settled ${formatInr(pay)} fine. Record cleared!`
+            : `Paid ${formatInr(pay)}. ${formatInr(this.save.finesOwed)} remaining.`;
       }
       persistSaveData(this.save);
-      this.sound.playGreet();
+      this.sound.playCash();
       this.emitHud();
       return;
     }
@@ -1971,9 +2433,9 @@ export class SkylineEngine {
         this.businessFeedback = 'Dividend already claimed recently — check back in a minute.';
       } else {
         this.save.bankLastClaimMs = nowMs;
-        this.save.credits += 120;
-        this.businessFeedback = 'Received +120 CR EV Green Savings dividend!';
-        this.sound.playCheckpoint(false);
+        this.save.credits += 2500;
+        this.businessFeedback = 'Received +₹2,500 EV Green Savings dividend!';
+        this.sound.playCash();
       }
       persistSaveData(this.save);
       this.emitHud();
@@ -1985,8 +2447,8 @@ export class SkylineEngine {
         this.businessFeedback = 'Heritage Air Permit already issued to your craft.';
       } else {
         this.save.permitClaimed = true;
-        this.save.credits += 150;
-        this.businessFeedback = 'TN Heritage Air Permit approved (+150 CR grant)!';
+        this.save.credits += 5000;
+        this.businessFeedback = 'TN Heritage Air Permit approved (+₹5,000 grant)!';
         this.sound.playCheckpoint(true);
       }
       persistSaveData(this.save);
@@ -1995,10 +2457,10 @@ export class SkylineEngine {
     }
 
     if (actionId === 'pitch') {
-      this.save.credits += 110;
+      this.save.credits += 3200;
       this.save.socialNetworkCount += 1;
-      this.businessFeedback = 'Founders loved the Aether S9 demo (+110 CR & +1 Network)!';
-      this.sound.playCheckpoint(false);
+      this.businessFeedback = 'Founders loved the Aether S9 demo (+₹3,200 & +1 Network)!';
+      this.sound.playCash();
       persistSaveData(this.save);
       this.emitHud();
       return;
@@ -2007,31 +2469,42 @@ export class SkylineEngine {
     this.save.credits -= act.cost;
     if (actionId === 'coffee' || actionId === 'tea_lounge') {
       this.integrity = Math.min(100, this.integrity + 15);
-      this.businessFeedback = 'Refreshed! +15% vehicle & crew readiness.';
+      this.save.hunger = Math.min(100, this.save.hunger + 16);
+      this.save.stamina = Math.min(100, this.save.stamina + 30);
+      this.businessFeedback = 'Refreshed with Degree Filter Coffee! +30% stamina.';
     } else if (actionId === 'thali') {
       this.integrity = Math.min(100, this.integrity + 45);
-      this.businessFeedback = 'Delicious banana-leaf meal! +45% integrity.';
+      this.save.hunger = Math.min(100, this.save.hunger + 60);
+      this.save.stamina = Math.min(100, this.save.stamina + 25);
+      this.businessFeedback = 'Delicious banana-leaf meal! +60% hunger & +45% hull.';
     } else if (actionId === 'cake') {
       this.integrity = Math.min(100, this.integrity + 20);
-      this.businessFeedback = 'Warm plum cake & chai enjoyed! +20% integrity.';
+      this.save.hunger = Math.min(100, this.save.hunger + 28);
+      this.save.stamina = Math.min(100, this.save.stamina + 18);
+      this.businessFeedback = 'Warm plum cake & chai enjoyed! +28% hunger.';
     } else if (actionId === 'gift_box' || actionId === 'souvenir') {
       this.save.socialNetworkCount += 2;
-      this.businessFeedback = 'Shared thoughtful gifts! Social reputation increased.';
+      this.addInventoryItem('gift_sweets', 'Grand Sweet Box', 'gift', 20);
+      this.businessFeedback = 'Added Grand Sweet Box to gifts bag!';
     } else if (actionId === 'rest') {
       this.integrity = 100;
+      this.save.hunger = Math.min(100, this.save.hunger + 20);
+      this.save.stamina = 100;
       this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 60);
-      this.businessFeedback = 'Rested well! Hull 100% and +60L fuel added.';
+      this.businessFeedback = 'Rested well! Stamina & Hull 100%, +60L fuel added.';
     } else if (actionId === 'accessory' || actionId === 'first_aid') {
       this.integrity = Math.min(100, this.integrity + 35);
+      this.save.stamina = Math.min(100, this.save.stamina + 20);
       this.businessFeedback = 'Service complete! +35% integrity.';
     } else if (actionId === 'checkup') {
       this.integrity = 100;
-      this.businessFeedback = 'Full safety & hull inspection complete (100%).';
+      this.save.stamina = 100;
+      this.businessFeedback = 'Full safety & health inspection complete (100%).';
     } else if (actionId === 'network') {
       this.save.socialNetworkCount += 2;
       this.businessFeedback = 'Connected with Chennai tech entrepreneurs!';
     }
-    this.sound.playGreet();
+    this.sound.playCash();
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -2103,6 +2576,10 @@ export class SkylineEngine {
     const mem = this.npcMemories[this.nearNpc.id] ?? {};
     const tamilGreeting = mem.greeted ? 'மீண்டும் சந்தித்ததில் மகிழ்ச்சி!' : 'வணக்கம்! நலமா இருக்கீங்களா?';
     const speakText = this.save.language === 'ta' ? tamilGreeting : this.nearNpc.greeting;
+    // Try optional custom MP3 voice clip under /assets/audio/dialogue/<id>.mp3
+    if (this.save.voiceEnabled && !this.save.muted) {
+      tryPlayDialogueMp3(this.nearNpc.id, this.save.soundVolume);
+    }
     const res = speakNpcLine(
       speakText,
       this.nearNpc.role,
@@ -2122,7 +2599,10 @@ export class SkylineEngine {
       choices: getChoicesForNpc(this.nearNpc, mem),
       negotiatedPrice: mem.bargainedPrice ?? null,
       contactSaved,
-      speechStatus: this.describeSpeechResult(res),
+      speechStatus:
+        this.save.language === 'ta' && !res.spoke
+          ? 'Audio unavailable — Tamil text mode'
+          : this.describeSpeechResult(res),
     };
     this.sound.playGreet();
     this.emitHud();
@@ -2316,8 +2796,10 @@ export class SkylineEngine {
 
   public toggleMute(): void {
     this.sound.unlock(this.save.muted);
+    this.music.unlock();
     this.save.muted = !this.save.muted;
     this.sound.setMuted(this.save.muted);
+    this.music.setMuted(this.save.muted);
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -2334,15 +2816,15 @@ export class SkylineEngine {
     this.setWeather(next);
   }
 
-  public setTimeOfDay(hour: number): void {
-    this.save.timeOfDay = Math.max(0, Math.min(24, hour));
-    persistSaveData(this.save);
+  public setTimeOfDay(_hour: number): void {
+    // Locked to natural automatic cycle — manual override disabled
+    this.save.autoCycleTime = true;
     this.emitHud();
   }
 
-  public setAutoCycleTime(enabled: boolean): void {
-    this.save.autoCycleTime = enabled;
-    persistSaveData(this.save);
+  public setAutoCycleTime(_enabled: boolean): void {
+    // Locked to natural automatic cycle
+    this.save.autoCycleTime = true;
     this.emitHud();
   }
 
@@ -2362,6 +2844,7 @@ export class SkylineEngine {
         | 'touchReverse'
         | 'touchAltitude'
         | 'touchBoost'
+        | 'touchHandbrake'
       >
     >
   ): void {
@@ -2389,6 +2872,9 @@ export class SkylineEngine {
 
   public repairAndResetVehicle(): void {
     this.integrity = 100;
+    this.save.engineDead = false;
+    this.save.flatTire = false;
+    this.save.playerHealth = Math.max(this.save.playerHealth ?? 100, 100);
     this.save.fuelL = Math.max(this.save.fuelL, 200); // rescue tow gives min 200L
     this.isWrecked = false;
     this.isRefueling = false;
@@ -2402,6 +2888,7 @@ export class SkylineEngine {
     this.flightMorph = 0;
     this.phase = 'playing';
     this.showBanner('Vehicle Restored to Midtown Blvd');
+    persistSaveData(this.save);
     this.emitHud();
   }
 
@@ -2625,13 +3112,13 @@ export class SkylineEngine {
     if (!house) return;
     if (!this.save.ownedHomes.includes(house.id)) {
       if (this.save.credits < house.priceCr) {
-        this.showBanner(`Need ${house.priceCr} CR to buy ${house.name}`);
+        this.showBanner(`Need ${formatInr(house.priceCr)} to buy ${house.name}`);
         this.emitHud();
         return;
       }
       this.save.credits -= house.priceCr;
       this.save.ownedHomes.push(house.id);
-      this.sound.playCheckpoint(true);
+      this.sound.playCash();
       this.showBanner(`Purchased ${house.name}!`);
       this.notifyMapMarkers();
     }
@@ -2650,12 +3137,19 @@ export class SkylineEngine {
     const room = hotel?.rooms.find((r) => r.id === roomId);
     if (!hotel || !room) return;
     if (this.save.credits < room.ratePerNight) {
-      this.showBanner(`Need ${room.ratePerNight} CR for ${room.name}`);
+      this.showBanner(`Need ${formatInr(room.ratePerNight)} for ${room.name}`);
       this.emitHud();
       return;
     }
     this.save.credits -= room.ratePerNight;
     this.integrity = 100;
+    this.save.stamina = 100;
+    this.save.hunger = Math.min(100, this.save.hunger + 30);
+    if (this.save.activeCompanionId) {
+      const id = this.save.activeCompanionId;
+      this.save.friendships[id] = Math.min(100, (this.save.friendships[id] ?? 0) + 12);
+      this.triggerReaction('romance', false);
+    }
     if (room.id === 'mg_exec' || room.id === 'hi_family') {
       this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 40);
     }
@@ -2667,8 +3161,8 @@ export class SkylineEngine {
       ratePerNight: room.ratePerNight,
       checkedInAtMs: Date.now(),
     };
-    this.sound.playCheckpoint(false);
-    this.showBanner(`Checked in: ${room.name} at ${hotel.name}`);
+    this.sound.playCash();
+    this.showBanner(`Checked in: ${room.name} at ${hotel.name} (${formatInr(room.ratePerNight)})`);
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -2678,12 +3172,14 @@ export class SkylineEngine {
     const dish = hotel?.roomServiceMenu.find((d) => d.id === dishId);
     if (!hotel || !dish) return;
     if (this.save.credits < dish.priceCr) {
-      this.showBanner(`Need ${dish.priceCr} CR for ${dish.name}`);
+      this.showBanner(`Need ${formatInr(dish.priceCr)} for ${dish.name}`);
       this.emitHud();
       return;
     }
     this.save.credits -= dish.priceCr;
     this.integrity = Math.min(100, this.integrity + dish.integrityBonus);
+    this.save.hunger = Math.min(100, this.save.hunger + Math.max(20, dish.integrityBonus * 1.4));
+    this.save.stamina = Math.min(100, this.save.stamina + 20);
     this.save.restaurantOrders.unshift({
       id: `ord_${Date.now()}`,
       restaurantName: `${hotel.name} Room Service`,
@@ -2693,8 +3189,8 @@ export class SkylineEngine {
       createdAtMs: Date.now(),
     });
     this.save.restaurantOrders = this.save.restaurantOrders.slice(0, 8);
-    this.sound.playMessagePing();
-    this.showBanner(`Ordered ${dish.name} (Preparing)`);
+    this.sound.playCash();
+    this.showBanner(`Ordered ${dish.name} (${formatInr(dish.priceCr)})`);
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -2712,12 +3208,14 @@ export class SkylineEngine {
     const dish = rest?.dishes.find((d) => d.id === dishId);
     if (!rest || !dish) return;
     if (this.save.credits < dish.priceCr) {
-      this.showBanner(`Need ${dish.priceCr} CR for ${dish.name}`);
+      this.showBanner(`Need ${formatInr(dish.priceCr)} for ${dish.name}`);
       this.emitHud();
       return;
     }
     this.save.credits -= dish.priceCr;
     this.integrity = Math.min(100, this.integrity + dish.integrityBonus);
+    this.save.hunger = Math.min(100, this.save.hunger + Math.max(18, dish.integrityBonus * 1.5));
+    this.save.stamina = Math.min(100, this.save.stamina + 20);
     this.save.restaurantOrders.unshift({
       id: `ord_${Date.now()}`,
       restaurantName: rest.name,
@@ -2727,8 +3225,8 @@ export class SkylineEngine {
       createdAtMs: Date.now(),
     });
     this.save.restaurantOrders = this.save.restaurantOrders.slice(0, 8);
-    this.sound.playMessagePing();
-    this.showBanner(`Order Placed: ${dish.name} (${dish.priceCr} CR)`);
+    this.sound.playCash();
+    this.showBanner(`Order Placed: ${dish.name} (${formatInr(dish.priceCr)})`);
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -2761,6 +3259,15 @@ export class SkylineEngine {
     this.save.eventTheme = theme;
     this.city?.setEventTheme?.(theme);
     const meta = PUBLIC_EVENT_THEMES.find((t) => t.id === theme);
+    const slotMap: Record<EventThemeId, string> = {
+      tvk: 'rallies/tvk_vijay.mp3',
+      ntk: 'rallies/ntk_seeman.mp3',
+      dmk: 'rallies/dmk_stalin.mp3',
+      aiadmk: 'rallies/admk_meeting.mp3',
+      bjp: 'rallies/tvk_vijay.mp3',
+    };
+    this.music.playSlotPath(slotMap[theme], true);
+    this.activeEventLabel = meta ? `${meta.partyTag} Maanaadu` : `${theme.toUpperCase()} Rally`;
     if (meta) {
       this.showBanner(`${meta.partyTag}: ${meta.titleEn}`);
       speakNpcLine(
@@ -2772,6 +3279,62 @@ export class SkylineEngine {
       );
     }
     persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public performAlagarMalaRitual(): void {
+    if (this.save.malaiWorn && this.save.irumudiCollected) {
+      this.showBanner('Mala & Irumudi already collected! Proceed to Sabarimalai.');
+      return;
+    }
+    const cost = 150;
+    if (this.save.credits >= cost) {
+      this.save.credits -= cost;
+    } else if ((this.save.bankINR ?? 0) >= cost) {
+      this.save.bankINR -= cost;
+    } else {
+      this.showBanner('Need ₹150 for Black Mala & Irumudi offering!');
+      return;
+    }
+    this.save.malaiWorn = true;
+    this.save.irumudiCollected = true;
+    this.save.alagarVisited = true;
+    this.sound.playBell();
+    this.music.playSlotPath('temple/pooja.mp3', false);
+    this.showReactionToast(
+      'Guru Swami',
+      'Black Mala worn & Irumudi ready! Head to Sabarimalai 18 Steps.',
+      'கருப்பு மாலை மற்றும் இருமுடி தயார்! சபரிமலை செல்லலாம்!',
+      true
+    );
+    this.showBanner('Alagar Kovil Ritual Complete (₹150)! Sabarimalai 18 Steps Unlocked.');
+    this.setGpsWaypoint({
+      id: 'sabarimalai_temple',
+      label: 'Sabarimalai 18 Steps',
+      tamilLabel: 'சபரிமலை 18 படிகள்',
+      x: -525,
+      z: 0,
+      category: 'Temple',
+    });
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public triggerConcertMode(artist: 'adhi' | 'anirudh'): void {
+    const path = artist === 'adhi' ? 'concerts/adhi_live.mp3' : 'concerts/anirudh_live.mp3';
+    this.music.playSlotPath(path, true);
+    const name = artist === 'adhi' ? 'Hiphop Tamizha (Adhi)' : 'Anirudh';
+    this.activeEventLabel = `${name} Live Concert`;
+    this.showBanner(`${name} Live Concert ON! Lasers & Crowd Jumping!`);
+    this.sound.playGreet();
+    this.emitHud();
+  }
+
+  public triggerIplRoar(): void {
+    this.music.playSlotPath('concerts/ipl_crowd.mp3', true);
+    this.activeEventLabel = 'IPL Stadium · CSK vs RCB';
+    this.showBanner('IPL Match Roar! Dhoni & Virat on the pitch!');
+    this.sound.playWhistle();
     this.emitHud();
   }
 
@@ -2795,7 +3358,7 @@ export class SkylineEngine {
     if (this.save.finesOwed <= 0) return;
     const pay = Math.min(this.save.credits, this.save.finesOwed);
     if (pay <= 0) {
-      this.showBanner('Not enough credits to settle fines');
+      this.showBanner('Not enough rupees to settle fines');
       this.emitHud();
       return;
     }
@@ -2807,11 +3370,518 @@ export class SkylineEngine {
       this.police.wantedLevel = 0;
       this.police.reason = null;
       this.police.radioMessage = null;
+      this.police.singamActive = false;
+      this.police.encounterActive = false;
     }
-    this.sound.playGreet();
-    this.showBanner(`Paid ${pay} CR fine${this.save.finesOwed <= 0 ? ' · Clear Record!' : ''}`);
+    this.sound.playCash();
+    this.showBanner(`Paid ${formatInr(pay)} fine${this.save.finesOwed <= 0 ? ' · Clear Record!' : ''}`);
     persistSaveData(this.save);
     this.emitHud();
+  }
+
+  public honkHorn(): void {
+    this.sound.unlock(this.save.muted);
+    this.sound.playHorn();
+    if (this.city?.isNearEventGround(this.isWalking ? this.walkerPos : this.carPos)) {
+      this.triggerRallyPanicNow();
+    } else if (this.hornCooldown <= 0) {
+      this.hornCooldown = 2.4;
+      this.triggerReaction('honk', false);
+    }
+  }
+
+  public triggerRallyPanicNow(): void {
+    this.city?.triggerRallyPanic?.();
+    this.npcs?.triggerPanicAt?.(0, 476);
+    this.sound.playSiren();
+    this.triggerReaction('rallyPanic', false);
+    this.showBanner('Crowd Alert! Ambulance 108 & Police clearing the rally ground!');
+    this.emitHud();
+  }
+
+  private pushNews(titleEn: string, titleTa: string, category: 'traffic' | 'weather' | 'crime' | 'sports' | 'event' | 'power'): void {
+    const list = this.save.activeNews ?? [];
+    list.unshift({
+      id: `news_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      titleEn,
+      titleTa,
+      category,
+      timestampMs: Date.now(),
+    });
+    this.save.activeNews = list.slice(0, 18);
+  }
+
+  private recordTx(label: string, amountInr: number, category: 'fuel' | 'shop' | 'job' | 'fine' | 'hospital' | 'repair' | 'ritual' | 'bank'): void {
+    const list = this.save.transactionLog ?? [];
+    list.unshift({
+      id: `tx_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      label,
+      amountInr: Math.round(amountInr),
+      category,
+      timestampMs: Date.now(),
+    });
+    this.save.transactionLog = list.slice(0, 30);
+  }
+
+  private adjustReputation(delta: number): void {
+    this.save.reputation = Math.max(-100, Math.min(100, Math.round((this.save.reputation ?? 10) + delta)));
+  }
+
+  private triggerHospitalRecovery(): void {
+    const bill = 200 + Math.floor(Math.random() * 900);
+    const paid = Math.min(this.save.credits, bill);
+    this.save.credits = Math.max(0, this.save.credits - paid);
+    this.save.playerHealth = 100;
+    this.save.stamina = 100;
+    this.save.hunger = Math.max(60, this.save.hunger);
+    this.save.timeOfDay = (this.save.timeOfDay + 4) % 24;
+    this.integrity = Math.max(this.integrity, 65);
+    this.save.engineDead = false;
+    this.isWrecked = false;
+    this.hospitalRecoveryActive = true;
+    this.hospitalRecoveryBill = paid;
+    this.carVel.set(0, 0, 0);
+    this.carPos.set(-140, 0.06, 120);
+    this.recordTx('108 Hospital Treatment Bill', -paid, 'hospital');
+    this.pushNews('108 Ambulance rushed injured driver to Govt Hospital.', '108 ஆம்புலன்ஸ் காயமடைந்த ஓட்டுநரை அரசு மருத்துவமனையில் சேர்த்தது.', 'traffic');
+    this.sound.playSiren();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public dismissHospitalRecovery(): void {
+    this.hospitalRecoveryActive = false;
+    this.emitHud();
+  }
+
+  public callTowTruck(): void {
+    const fee = Math.max(400, Math.min(1500, Math.round((100 - this.integrity) * 14)));
+    const pay = Math.min(this.save.credits, fee);
+    this.save.credits = Math.max(0, this.save.credits - pay);
+    this.integrity = 100;
+    this.save.engineDead = false;
+    this.save.flatTire = false;
+    this.isWrecked = false;
+    this.save.fuelL = Math.max(this.save.fuelL, 60);
+    this.carVel.set(0, 0, 0);
+    this.recordTx('Roadside Tow & Mechanic Repair', -pay, 'repair');
+    this.sound.playCash();
+    this.showBanner(`Tow Mechanic repaired vehicle & topped 60L (${formatInr(pay)})`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public repairFlatTire(): void {
+    if (!this.save.flatTire) {
+      this.showBanner('All tires are healthy!');
+      return;
+    }
+    const fee = 120;
+    const pay = Math.min(this.save.credits, fee);
+    this.save.credits = Math.max(0, this.save.credits - pay);
+    this.save.flatTire = false;
+    this.recordTx('Roadside Puncture Repair', -pay, 'repair');
+    this.sound.playCash();
+    this.showBanner(`Puncture Fixed (${formatInr(pay)})! Steering straight again.`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public buyPetrolCan(liters: 2 | 5): void {
+    const cost = liters === 2 ? 210 : 540;
+    if (this.save.credits < cost) {
+      this.showBanner(`Need ${formatInr(cost)} for ${liters}L Emergency Petrol Can`);
+      return;
+    }
+    this.save.credits -= cost;
+    this.save.petrolCanLiters = liters;
+    this.recordTx(`${liters}L Emergency Petrol Can`, -cost, 'fuel');
+    this.sound.playCash();
+    this.showBanner(`Bought ${liters}L Petrol Can (${formatInr(cost)}). Tap Pour to refill!`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public pourPetrolCan(): void {
+    const l = this.save.petrolCanLiters ?? 0;
+    if (l <= 0) return;
+    this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + l * 8);
+    this.save.petrolCanLiters = 0;
+    this.showBanner(`Poured ${l}L reserve fuel! Engine ready to restart.`);
+    this.sound.playCash();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public deliverEmergencyFuel(): void {
+    const cost = 350;
+    const pay = Math.min(this.save.credits, cost);
+    this.save.credits = Math.max(0, this.save.credits - pay);
+    this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 45);
+    this.recordTx('Emergency Fuel Delivery (45L)', -pay, 'fuel');
+    this.sound.playCash();
+    this.showBanner(`Emergency Fuel Delivered! +45L added (${formatInr(pay)})`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public surrenderAndPayFine(): void {
+    const fine = Math.max(500, this.save.finesOwed || this.police.fineAmount || 1500);
+    const pay = Math.min(this.save.credits, fine);
+    this.save.credits = Math.max(0, this.save.credits - pay);
+    this.save.finesOwed = Math.max(0, this.save.finesOwed - pay);
+    this.police.wanted = false;
+    this.police.wantedLevel = 0;
+    this.police.alertTimer = 0;
+    this.police.reason = null;
+    this.police.radioMessage = null;
+    this.police.singamActive = false;
+    this.police.encounterActive = false;
+    this.police.arrestProgress = 0;
+    this.police.escapeCooldownSec = 0;
+    this.police.totalFines = this.save.finesOwed;
+    this.carVel.set(0, 0, 0);
+    this.adjustReputation(5);
+    this.recordTx('Police Fine / Bail Settled', -pay, 'fine');
+    this.sound.playCash();
+    this.showBanner(`Bail Paid (${formatInr(pay)}). Released outside Police Station.`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public callLawyerForBail(): void {
+    const baseFine = Math.max(500, this.save.finesOwed || this.police.fineAmount || 1500);
+    const halfFine = Math.round(baseFine * 0.5);
+    const pay = Math.min(this.save.credits, halfFine);
+    this.save.credits = Math.max(0, this.save.credits - pay);
+    this.save.finesOwed = 0;
+    this.police.wanted = false;
+    this.police.wantedLevel = 0;
+    this.police.encounterActive = false;
+    this.police.arrestProgress = 0;
+    this.police.escapeCooldownSec = 0;
+    this.police.singamActive = false;
+    this.police.totalFines = 0;
+    this.recordTx('Lawyer Reduced Bail (50% off)', -pay, 'fine');
+    this.sound.playCash();
+    this.showBanner(`Lawyer cleared case! Reduced bail paid: ${formatInr(pay)}`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public serveBriefSentence(): void {
+    const fee = Math.min(this.save.credits, 300);
+    this.save.credits = Math.max(0, this.save.credits - fee);
+    this.save.timeOfDay = (this.save.timeOfDay + 8) % 24;
+    this.save.playerHealth = 100;
+    this.save.stamina = 100;
+    this.save.finesOwed = 0;
+    this.police.wanted = false;
+    this.police.wantedLevel = 0;
+    this.police.encounterActive = false;
+    this.police.arrestProgress = 0;
+    this.police.escapeCooldownSec = 0;
+    this.police.singamActive = false;
+    this.police.totalFines = 0;
+    this.recordTx('Station Custody Fee (+8h)', -fee, 'fine');
+    this.pushNews('Suspect released from Police Station after serving brief sentence.', 'காவல் நிலையத்தில் இருந்து சிறிய தண்டனைக்குப் பிறகு விடுதலை.', 'crime');
+    this.showBanner('Served 8h brief sentence. Health 100% & Wanted cleared.');
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public attemptEscape(): void {
+    this.police.encounterActive = false;
+    this.police.arrestProgress = 0;
+    this.police.alertTimer = Math.max(this.police.alertTimer, 18);
+    this.adjustReputation(-4);
+    this.showBanner('Escape attempt! Evade police sightlines!');
+    this.emitHud();
+  }
+
+  public startJob(jobId: string): void {
+    const job = JOBS_CATALOG.find((j) => j.id === jobId);
+    if (!job) return;
+    this.activeJob = {
+      job,
+      stage: 'pickup',
+      timeLeftSec: job.durationSec,
+      distanceM: Math.round(Math.hypot(this.carPos.x - job.pickupX, this.carPos.z - job.pickupZ)),
+    };
+    this.setGpsWaypoint({
+      id: `job_${job.id}_p`,
+      label: `Pickup: ${job.pickupName}`,
+      tamilLabel: job.tamilTitle,
+      x: job.pickupX,
+      z: job.pickupZ,
+      category: 'Job',
+    });
+    if (job.wantedRisk >= 2) {
+      this.escalatePolice(1, `${job.title} Dispatch Alert`, 800);
+    }
+    this.showBanner(`Job Started: ${job.title} (${formatInr(job.payInr)})`);
+    this.emitHud();
+  }
+
+  public cancelJob(): void {
+    if (!this.activeJob) return;
+    this.activeJob = null;
+    this.showBanner('Job cancelled.');
+    this.emitHud();
+  }
+
+  public setActiveCompanion(companionId: string | null): void {
+    if (companionId === null) {
+      this.save.activeCompanionId = null;
+      this.showBanner('Companion stepped out safely.');
+      persistSaveData(this.save);
+      this.emitHud();
+      return;
+    }
+    const comp = COMPANION_DEFS.find((c) => c.id === companionId);
+    if (!comp) return;
+    this.save.activeCompanionId = comp.id;
+    this.save.friendships[comp.id] = Math.max(25, this.save.friendships[comp.id] ?? 0);
+    this.showReactionToast(comp.name, comp.dateLineEn, comp.dateLineTa, true);
+    this.showBanner(`${comp.name} is riding along with you!`);
+    this.sound.playGreet();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public giveCompanionGift(itemId: string): void {
+    const compId = this.save.activeCompanionId;
+    if (!compId) {
+      this.showBanner('Pick a companion to ride along first!');
+      return;
+    }
+    const idx = this.save.inventory.findIndex((it) => it.id === itemId && it.qty > 0);
+    if (idx < 0) {
+      this.showBanner('Buy this gift in the Shopping catalog first!');
+      return;
+    }
+    const item = this.save.inventory[idx];
+    item.qty -= 1;
+    if (item.qty <= 0) this.save.inventory.splice(idx, 1);
+    const bonus = item.relBonus ?? 15;
+    this.save.friendships[compId] = Math.min(100, (this.save.friendships[compId] ?? 0) + bonus);
+    const comp = COMPANION_DEFS.find((c) => c.id === compId);
+    const tier = getRelationshipTier(this.save.friendships[compId]);
+    this.showBanner(`Gifted ${item.name} to ${comp?.name ?? 'Companion'} · ${tier}!`);
+    this.triggerReaction('romance', false);
+    this.sound.playCheckpoint(false);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public inviteCompanionDate(venue: 'spice' | 'marina_grand' | 'srirangam' | 'beach'): void {
+    const map: Record<string, { label: string; ta: string; x: number; z: number }> = {
+      spice: { label: 'Spice Darbar Date', ta: 'ஸ்பைஸ் தர்பார்', x: 60, z: 185 },
+      marina_grand: { label: 'Marina Grand Hotel', ta: 'மெரீனா கிராண்ட்', x: -180, z: 195 },
+      srirangam: { label: 'Srirangam Temple', ta: 'ஸ்ரீரங்கம் கோவில்', x: -180, z: -300 },
+      beach: { label: 'Marina Beach Drive', ta: 'மெரீனா கடற்கரை', x: 444, z: 274 },
+    };
+    const spot = map[venue];
+    if (!spot) return;
+    if (this.save.activeCompanionId) {
+      this.save.friendships[this.save.activeCompanionId] = Math.min(
+        100,
+        (this.save.friendships[this.save.activeCompanionId] ?? 0) + 8
+      );
+    }
+    this.setGpsWaypoint({
+      id: `date_${venue}`,
+      label: spot.label,
+      tamilLabel: spot.ta,
+      x: spot.x,
+      z: spot.z,
+      category: 'Date',
+    });
+    this.triggerReaction('romance', false);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public buyShopCatalogItem(itemId: string): void {
+    const entry = SHOP_CATALOG_INR.find((s) => s.id === itemId);
+    if (!entry) return;
+    if (this.save.credits < entry.priceInr) {
+      this.showBanner(`Need ${formatInr(entry.priceInr)} for ${entry.name}`);
+      this.emitHud();
+      return;
+    }
+    this.save.credits -= entry.priceInr;
+    this.addInventoryItem(entry.id, entry.name, entry.category, entry.relBonus);
+    this.sound.playCash();
+    this.showBanner(`Purchased ${entry.name} (${formatInr(entry.priceInr)})`);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setMusicEnabled(enabled: boolean): void {
+    this.save.musicEnabled = enabled;
+    this.music.setEnabled(enabled);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setMusicVolume(volume: number): void {
+    this.save.musicVolume = Math.max(0, Math.min(1, volume));
+    this.music.setVolume(this.save.musicVolume);
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setSteeringStyle(style: SteeringStyle): void {
+    this.save.steeringStyle = style;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  private addInventoryItem(
+    id: string,
+    name: string,
+    category: 'gift' | 'food' | 'gadget' | 'clothes' | 'grocery',
+    relBonus?: number
+  ): void {
+    const existing = this.save.inventory.find((it) => it.id === id);
+    if (existing) existing.qty += 1;
+    else this.save.inventory.push({ id, name, qty: 1, category, relBonus });
+  }
+
+  private escalatePolice(addStars: number, reason: string, fine: number): void {
+    const nextLevel = Math.min(5, Math.max(1, (this.police.wantedLevel || 0) + addStars));
+    this.police.wanted = true;
+    this.police.wantedLevel = nextLevel;
+    this.police.reason = reason;
+    this.police.fineAmount = fine;
+    this.police.alertTimer = 14 + nextLevel * 4;
+    this.police.violationCount = (this.police.violationCount ?? 0) + 1;
+    this.police.singamActive = nextLevel >= 4;
+    this.save.finesOwed += fine;
+    this.police.totalFines = this.save.finesOwed;
+    const districtNow = this.city?.getDistrictName(this.carPos.x, this.carPos.z) ?? 'AMPERE';
+    this.police.radioMessage =
+      nextLevel >= 4
+        ? `SINGAM TASK FORCE: All units intercept vehicle in ${districtNow}! (${nextLevel}★)`
+        : `Dispatch: ${reason} near ${districtNow}. Fine ${formatInr(fine)}.`;
+    this.sound.playRadioBeep();
+    this.sound.playSiren();
+    if (nextLevel >= 4) {
+      this.triggerReaction('singam', true);
+    }
+    this.showBanner(`${nextLevel >= 4 ? 'SINGAM ALERT' : 'Police Notice'} (${nextLevel}★) · +${formatInr(fine)}`);
+    persistSaveData(this.save);
+  }
+
+  private updateActiveJob(dt: number): void {
+    if (!this.activeJob) return;
+    const aj = this.activeJob;
+    aj.timeLeftSec = Math.max(0, aj.timeLeftSec - dt);
+    const tx = aj.stage === 'pickup' ? aj.job.pickupX : aj.job.dropoffX;
+    const tz = aj.stage === 'pickup' ? aj.job.pickupZ : aj.job.dropoffZ;
+    const dist = Math.hypot(this.carPos.x - tx, this.carPos.z - tz);
+    aj.distanceM = Math.round(dist);
+
+    if (aj.timeLeftSec <= 0) {
+      this.activeJob = null;
+      this.showBanner('Job timer expired — try again!');
+      return;
+    }
+
+    if (dist < 18 && this.lastGroundClearance < 6) {
+      if (aj.stage === 'pickup') {
+        aj.stage = 'dropoff';
+        this.sound.playCheckpoint(false);
+        this.setGpsWaypoint({
+          id: `job_${aj.job.id}_d`,
+          label: `Drop-off: ${aj.job.dropoffName}`,
+          tamilLabel: aj.job.tamilTitle,
+          x: aj.job.dropoffX,
+          z: aj.job.dropoffZ,
+          category: 'Job',
+        });
+        this.showBanner(`Picked up! Head to ${aj.job.dropoffName}`);
+      } else {
+        const tip = aj.timeLeftSec > 20 ? aj.job.tipBonusInr : Math.round(aj.job.tipBonusInr * 0.4);
+        const total = aj.job.payInr + tip;
+        this.save.credits += total;
+        this.save.jobsCompleted += 1;
+        this.sound.playCash();
+        this.sound.playCheckpoint(true);
+        if (aj.job.wantedRisk >= 2) {
+          this.escalatePolice(aj.job.wantedRisk, `${aj.job.title} Pursuit`, 1500);
+        }
+        this.showBanner(`Job Complete! Earned ${formatInr(total)} (incl. ${formatInr(tip)} tip)`);
+        this.activeJob = null;
+        this.clearGpsWaypoint();
+        persistSaveData(this.save);
+      }
+    }
+  }
+
+  private pickContextMusicSlot(): MusicSlotId {
+    if (this.police.encounterActive || (this.police.wanted && this.police.wantedLevel >= 4)) {
+      return 'singam_chase';
+    }
+    if (this.police.wanted && this.police.wantedLevel >= 1) {
+      return 'pokkiri_trouble';
+    }
+    if (this.activeJob) {
+      return this.activeJob.job.musicSlot;
+    }
+    const px = this.isWalking ? this.walkerPos.x : this.carPos.x;
+    const pz = this.isWalking ? this.walkerPos.z : this.carPos.z;
+    if (px < -485 && Math.abs(pz) < 120) {
+      return 'ayyappa_chant';
+    }
+    if (Math.hypot(px - 385, pz - -290) < 75) {
+      return 'adhi_live';
+    }
+    if (Math.hypot(px - 420, pz - 85) < 90) {
+      return 'ipl_crowd';
+    }
+    if (this.city?.isNearEventGround?.(this.isWalking ? this.walkerPos : this.carPos)) {
+      const th = this.save.eventTheme;
+      if (th === 'ntk') return 'ntk_seeman';
+      if (th === 'dmk') return 'dmk_stalin';
+      if (th === 'aiadmk') return 'admk_meeting';
+      return 'tvk_vijay';
+    }
+    const dist = this.city?.getDistrictName(this.carPos.x, this.carPos.z) ?? '';
+    if (
+      this.activeExploreSite?.kind === 'temple' ||
+      dist.includes('Srirangam') ||
+      dist.includes('Thiruvanaikaval')
+    ) {
+      return 'temple_ambience';
+    }
+    if (this.save.activeCompanionId) {
+      return 'romance_theme';
+    }
+    return 'none';
+  }
+
+  private triggerReaction(key: keyof typeof REACTION_LIBRARY, speak: boolean): void {
+    const entry = REACTION_LIBRARY[key];
+    if (!entry) return;
+    this.showReactionToast(entry.speaker, entry.tanglish, entry.tamil, speak);
+  }
+
+  private showReactionToast(speaker: string, textEn: string, textTa: string, speak: boolean): void {
+    if (this.reactionCooldown > 0 && !speak) return;
+    this.reactionToast = { speaker, textEn, textTa, timestampMs: Date.now() };
+    this.reactionTimer = 4.6;
+    this.reactionCooldown = 3.2;
+    if (speak) {
+      speakNpcLine(
+        this.save.language === 'ta' ? textTa : textEn,
+        'pedestrian',
+        this.save.language,
+        this.save.voiceEnabled && !this.save.muted,
+        this.save.soundVolume
+      );
+    }
   }
 
   public dispose(): void {
@@ -2833,6 +3903,7 @@ export class SkylineEngine {
       this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDownBound);
     }
 
+    this.music.dispose();
     this.sound.dispose();
     this.waypointBeacon?.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {

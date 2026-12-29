@@ -22,9 +22,106 @@ export type SmartphoneAppId =
   | 'shopping'
   | 'hotels'
   | 'restaurants'
+  | 'jobs'
+  | 'companion'
+  | 'news'
+  | 'bank'
   | 'settings';
 
-export type EventThemeId = 'tvk' | 'dmk' | 'bjp' | 'aiadmk';
+export interface NewsItem {
+  id: string;
+  titleEn: string;
+  titleTa: string;
+  category: 'traffic' | 'weather' | 'crime' | 'sports' | 'event' | 'power';
+  timestampMs: number;
+}
+
+export interface TransactionEntry {
+  id: string;
+  label: string;
+  amountInr: number; // positive = income, negative = expense
+  category: 'fuel' | 'shop' | 'job' | 'fine' | 'hospital' | 'repair' | 'ritual' | 'bank';
+  timestampMs: number;
+}
+
+export interface BlockedZone {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  radius: number;
+  kind: 'rally' | 'flood' | 'shoot' | 'roadblock';
+}
+
+export type SteeringStyle = 'joystick' | 'wheel' | 'arrows';
+
+export type MusicSlotId =
+  | 'none'
+  | 'singam_chase'
+  | 'pokkiri_trouble'
+  | 'katti_pudi_job'
+  | 'taxi_ride'
+  | 'construction_work'
+  | 'underground_run'
+  | 'romance_theme'
+  | 'temple_ambience'
+  | 'ayyappa_chant'
+  | 'tvk_vijay'
+  | 'ntk_seeman'
+  | 'ntk_saattai'
+  | 'dmk_stalin'
+  | 'admk_meeting'
+  | 'adhi_live'
+  | 'anirudh_live'
+  | 'ipl_crowd';
+
+export type JobCategory = 'legal' | 'risky' | 'underground';
+
+export interface JobDef {
+  id: string;
+  title: string;
+  tamilTitle: string;
+  category: JobCategory;
+  payInr: number;
+  tipBonusInr: number;
+  pickupName: string;
+  pickupX: number;
+  pickupZ: number;
+  dropoffName: string;
+  dropoffX: number;
+  dropoffZ: number;
+  wantedRisk: number; // 0..3 stars added if caught / risky
+  musicSlot: MusicSlotId;
+  description: string;
+  durationSec: number;
+}
+
+export interface ActiveJobState {
+  job: JobDef;
+  stage: 'pickup' | 'dropoff';
+  timeLeftSec: number;
+  distanceM: number;
+}
+
+export type RelationshipTier = 'Stranger' | 'Friend' | 'Close Friend' | 'Partner';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: 'food' | 'gift' | 'grocery' | 'gadget' | 'clothes';
+  qty: number;
+  valueInr?: number;
+  relBonus?: number;
+}
+
+export interface ReactionToast {
+  speaker: string;
+  textEn: string;
+  textTa: string;
+  timestampMs: number;
+}
+
+export type EventThemeId = 'tvk' | 'dmk' | 'bjp' | 'aiadmk' | 'ntk';
 
 export type MissionId =
   | 'free'
@@ -243,13 +340,18 @@ export interface ExploreSiteDef {
 
 export interface PoliceState {
   wanted: boolean;
-  wantedLevel: number; // 0..3
+  wantedLevel: number; // 0..5 (4-5 triggers Singam Special Officer!)
   reason: string | null;
   speedLimitKmh: number;
   fineAmount: number;
   alertTimer: number;
   totalFines: number;
   radioMessage: string | null;
+  singamActive?: boolean;
+  encounterActive?: boolean;
+  violationCount?: number;
+  arrestProgress?: number; // 0..100 when boxed in & stopped
+  escapeCooldownSec?: number; // seconds left out of sight to clear wanted
 }
 
 export interface VehicleCustomization {
@@ -304,6 +406,33 @@ export interface SaveData {
   restaurantOrders: RestaurantOrder[];
   activeWaypoint: GpsWaypoint | null;
   eventTheme: EventThemeId;
+  // AMPERE INR Economy, Vitals, Jobs, Companions & Controls
+  hunger: number; // 0..100
+  stamina: number; // 0..100
+  inventory: InventoryItem[];
+  jobsCompleted: number;
+  activeCompanionId: string | null;
+  musicEnabled: boolean;
+  musicVolume: number; // 0..1
+  steeringStyle: SteeringStyle;
+  // Pilgrimage, Economy Bank & 4-Year Election Cycle
+  bankINR: number;
+  malaiWorn: boolean;
+  irumudiCollected: boolean;
+  alagarVisited: boolean;
+  sabarimalaiCompleted: boolean;
+  dayCount: number;
+  yearCount: number;
+  electionYear: number;
+  rulingParty: EventThemeId;
+  // Living Economy, Reputation, Breakdowns & Smartphone Feed
+  reputation: number; // -100..+100
+  playerHealth: number; // 0..100
+  flatTire: boolean;
+  engineDead: boolean;
+  petrolCanLiters: number; // 0, 2, or 5
+  activeNews: NewsItem[];
+  transactionLog: TransactionEntry[];
 }
 
 export interface ColliderBox {
@@ -388,7 +517,12 @@ export interface MapMarker {
     | 'rail'
     | 'event'
     | 'ambulance'
-    | 'house';
+    | 'house'
+    | 'vayalur'
+    | 'church'
+    | 'mosque'
+    | 'concert'
+    | 'stadium';
   discovered?: boolean;
   label?: string;
 }
@@ -499,6 +633,53 @@ export interface HudSnapshot {
   nearEventGround: boolean;
   eventTheme: EventThemeId;
   friendships: Record<string, number>;
+  // AMPERE INR Economy, Jobs, Companions, Rally Panic & Audio
+  hunger: number;
+  stamina: number;
+  inventory: InventoryItem[];
+  jobsCompleted: number;
+  activeJob: ActiveJobState | null;
+  activeCompanionId: string | null;
+  activeCompanionName: string | null;
+  activeCompanionTier: RelationshipTier | null;
+  musicEnabled: boolean;
+  musicVolume: number;
+  activeMusicSlot: MusicSlotId;
+  activeMusicSource: 'mp3' | 'synth' | 'none';
+  steeringStyle: SteeringStyle;
+  reactionToast: ReactionToast | null;
+  rallyPanicActive: boolean;
+  nearJobMarker: JobDef | null;
+  // Pilgrimage, Election Cycle & Special Events
+  malaiWorn: boolean;
+  irumudiCollected: boolean;
+  sabarimalaiCompleted: boolean;
+  dayCount: number;
+  yearCount: number;
+  electionYear: number;
+  rulingParty: EventThemeId;
+  activeEventLabel: string | null;
+  nearConcertArena: boolean;
+  nearCricketStadium: boolean;
+  nearSabarimalaiGate: boolean;
+  nearAlagarTemple: boolean;
+  tamilVoiceAvailable: boolean;
+  // Living Economy, Breakdowns, Weather & Recovery
+  reputation: number;
+  playerHealth: number;
+  flatTire: boolean;
+  engineDead: boolean;
+  petrolCanLiters: number;
+  wetFactor: number;
+  floodedRoad: boolean;
+  stormPausedEvents: boolean;
+  lawyerAvailable: boolean;
+  disguiseActive: boolean;
+  hospitalRecoveryActive: boolean;
+  hospitalRecoveryBill: number;
+  activeNews: NewsItem[];
+  transactionLog: TransactionEntry[];
+  blockedZones: BlockedZone[];
 }
 
 export interface ControlState {
@@ -507,6 +688,7 @@ export interface ControlState {
   brake: number; // 0..1
   altitudeInput: number; // -1 descend .. +1 ascend
   boost: boolean;
+  handbrake?: boolean;
   // Touch overrides
   touchSteer: number;
   touchThrottle: number;
@@ -514,6 +696,7 @@ export interface ControlState {
   touchReverse: number;
   touchAltitude: number;
   touchBoost: boolean;
+  touchHandbrake?: boolean;
 }
 
 export interface PaintPreset {

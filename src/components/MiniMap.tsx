@@ -1,5 +1,5 @@
 import { ROAD_COORDS } from '../game/city';
-import { MapMarker } from '../game/types';
+import { BlockedZone, MapMarker } from '../game/types';
 
 interface MiniMapProps {
   playerX: number;
@@ -10,6 +10,7 @@ interface MiniMapProps {
   checkpointZ: number | null;
   waypointX?: number | null;
   waypointZ?: number | null;
+  blockedZones?: BlockedZone[];
   size?: number;
 }
 
@@ -22,6 +23,7 @@ export function MiniMap({
   checkpointZ,
   waypointX = null,
   waypointZ = null,
+  blockedZones = [],
   size = 132,
 }: MiniMapProps) {
   const half = size / 2;
@@ -81,6 +83,7 @@ export function MiniMap({
   const beachTL = toMap(400, 200);
   const islandTL = toMap(585, -45);
   const northTL = toMap(-220, -610);
+  const vayalurTL = toMap(-395, -345);
 
   return (
     <div
@@ -102,6 +105,28 @@ export function MiniMap({
         <g clipPath="url(#minimap-clip)">
           {/* Kerala Sabarimala Hills */}
           <rect x={sabaTL.mx} y={sabaTL.my} width={235 * scale} height={420 * scale} fill="rgba(22, 101, 52, 0.45)" rx={4} />
+          {/* Vayalur District (Paddy Fields & Murugan Temple) */}
+          <rect
+            x={vayalurTL.mx}
+            y={vayalurTL.my}
+            width={118 * scale}
+            height={118 * scale}
+            fill="rgba(74, 180, 56, 0.34)"
+            stroke="rgba(163, 230, 53, 0.72)"
+            strokeWidth={0.9}
+            strokeDasharray="2 2"
+            rx={3}
+          />
+          <text
+            x={vayalurTL.mx + 59 * scale}
+            y={vayalurTL.my + 59 * scale}
+            textAnchor="middle"
+            fontSize="5.2"
+            fontWeight="700"
+            fill="#d9f99d"
+          >
+            VAYALUR
+          </text>
           {/* North Temple Plaza (Srirangam / Thiruvanaikaval) */}
           <rect x={northTL.mx} y={northTL.my} width={440 * scale} height={210 * scale} fill="rgba(180, 110, 62, 0.35)" rx={3} />
           {/* Marina Beach */}
@@ -201,6 +226,18 @@ export function MiniMap({
             if (m.kind === 'house') {
               return <circle key={`hs-${idx}`} cx={mx} cy={my} r={2.8} fill={m.discovered ? '#4ade80' : '#fbbf24'} />;
             }
+            if (m.kind === 'vayalur') {
+              return <circle key={`vay-${idx}`} cx={mx} cy={my} r={3.4} fill="#84cc16" stroke="#08101c" strokeWidth={0.8} />;
+            }
+            if (m.kind === 'concert') {
+              return <circle key={`con-${idx}`} cx={mx} cy={my} r={3.6} fill="#ec4899" stroke="#08101c" strokeWidth={0.8} />;
+            }
+            if (m.kind === 'stadium') {
+              return <circle key={`std-${idx}`} cx={mx} cy={my} r={4.0} fill="#22c55e" stroke="#f8fafc" strokeWidth={0.9} />;
+            }
+            if (m.kind === 'church' || m.kind === 'mosque') {
+              return <rect key={`rlg-${idx}`} x={mx - 2.6} y={my - 2.6} width={5.2} height={5.2} fill={m.kind === 'church' ? '#e2e8f0' : '#10b981'} stroke="#08101c" strokeWidth={0.7} rx={1} />;
+            }
             return (
               <circle
                 key={`lm-${idx}`}
@@ -209,6 +246,23 @@ export function MiniMap({
                 r={2.4}
                 fill={m.discovered ? '#34d399' : '#e2e8f0'}
                 opacity={m.discovered ? 0.65 : 0.9}
+              />
+            );
+          })}
+
+          {blockedZones.map((bz) => {
+            const p = toMap(bz.x, bz.z);
+            const r = Math.max(4, bz.radius * scale);
+            return (
+              <circle
+                key={bz.id}
+                cx={p.mx}
+                cy={p.my}
+                r={r}
+                fill={bz.kind === 'flood' ? 'rgba(56, 189, 248, 0.24)' : 'rgba(239, 68, 68, 0.26)'}
+                stroke={bz.kind === 'flood' ? '#38bdf8' : '#ef4444'}
+                strokeWidth={1.1}
+                strokeDasharray="2 2"
               />
             );
           })}

@@ -101,6 +101,51 @@ function getRecognitionCtor(): (new () => BrowserSpeechRecognition) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+function findTamilVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  return (
+    voices.find((v) => v.lang.toLowerCase() === 'ta-in') ??
+    voices.find((v) => v.lang.toLowerCase().startsWith('ta')) ??
+    voices.find((v) => v.name.toLowerCase().includes('tamil'))
+  );
+}
+
+const checkedDialogueMp3 = new Map<string, boolean>();
+
+export function tryPlayDialogueMp3(npcId: string, volume = 0.9, onEnd?: () => void): void {
+  if (typeof window === 'undefined' || !npcId) return;
+  const safeId = npcId.replace(/[^a-z0-9_-]/gi, '').toLowerCase();
+  if (!safeId) return;
+  const url = `/assets/audio/dialogue/${safeId}.mp3`;
+  const known = checkedDialogueMp3.get(url);
+  if (known === false) return;
+  const playEl = () => {
+    try {
+      stopSpeech();
+      const el = new Audio(url);
+      el.volume = Math.max(0, Math.min(1, volume));
+      el.onended = () => onEnd?.();
+      activeAudioEl = el;
+      el.play().catch(() => {});
+    } catch {
+      // Ignore audio errors
+    }
+  };
+  if (known === true) {
+    playEl();
+    return;
+  }
+  fetch(url, { method: 'HEAD' })
+    .then((res) => {
+      const ct = res.headers.get('content-type') || '';
+      const ok = res.ok && !ct.includes('text/html');
+      checkedDialogueMp3.set(url, ok);
+      if (ok) playEl();
+    })
+    .catch(() => {
+      checkedDialogueMp3.set(url, false);
+    });
+}
+
 export function getSpeechSupport(): SpeechSupportInfo {
   if (typeof window === 'undefined') {
     return {
@@ -117,9 +162,7 @@ export function getSpeechSupport(): SpeechSupportInfo {
     'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance !== 'undefined';
   const recognitionSupported = getRecognitionCtor() !== null;
   const voices = synthesisSupported ? refreshVoices() : [];
-  const tamilVoice =
-    voices.find((v) => v.lang.toLowerCase() === 'ta-in') ??
-    voices.find((v) => v.lang.toLowerCase().startsWith('ta'));
+  const tamilVoice = findTamilVoice(voices);
   const enInVoice = voices.find((v) => v.lang.toLowerCase() === 'en-in');
 
   return {
@@ -196,10 +239,8 @@ export function speakNpcLine(
     let picked: SpeechSynthesisVoice | undefined;
 
     if (lang === 'ta') {
-      picked =
-        voices.find((v) => v.lang.toLowerCase() === 'ta-in') ??
-        voices.find((v) => v.lang.toLowerCase().startsWith('ta'));
-      // Strict requirement: DO NOT silently substitute an English voice for Tamil!
+      picked = findTamilVoice(voices);
+      // Strict requirement: DO NOT silently substitute en-AU or any English voice for Tamil!
       if (!picked) {
         return { spoke: false, reason: 'no_tamil_voice' };
       }

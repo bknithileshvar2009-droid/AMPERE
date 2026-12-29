@@ -20,11 +20,28 @@ interface NpcActor {
   activeX: number;
   activeY: number;
   activeZ: number;
+  state: 'normal' | 'hurt_minor' | 'injured_down' | 'critical_down' | 'investigate' | 'flee';
+  stateTimer: number;
+  gatherX: number;
+  gatherZ: number;
+  gatherAngle: number;
+}
+
+export interface NpcImpactResult {
+  hit: boolean;
+  severity: 'minor' | 'serious' | 'critical';
+  npcId: string;
+  npcName: string;
+  x: number;
+  z: number;
+  speedKmh: number;
 }
 
 export interface NpcSystem {
   group: THREE.Group;
   getNearestInteractable: (playerPos: THREE.Vector3, maxDist?: number) => NpcProfile | null;
+  checkVehicleImpact: (carPos: THREE.Vector3, speedKmh: number, radius?: number) => NpcImpactResult | null;
+  triggerPanicAt: (x: number, z: number) => void;
   update: (dt: number, time: number, playerPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -353,6 +370,11 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
       activeX: bx,
       activeY: baseY,
       activeZ: bz,
+      state: 'normal',
+      stateTimer: 0,
+      gatherX: bx,
+      gatherZ: bz,
+      gatherAngle: 0,
     });
   };
 
@@ -432,6 +454,79 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
     return best;
   };
 
+  const checkVehicleImpact = (
+    carPos: THREE.Vector3,
+    speedKmh: number,
+    radius = 2.0
+  ): NpcImpactResult | null => {
+    const absSpd = Math.abs(speedKmh);
+    if (absSpd < 4 || carPos.y > 2.8) return null;
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (!a.root.visible || a.state === 'injured_down' || a.state === 'critical_down') continue;
+      if (Math.abs(carPos.y - a.activeY) > 2.2) continue;
+      const dx = a.activeX - carPos.x;
+      const dz = a.activeZ - carPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < radius + 0.72) {
+        const severity: NpcImpactResult['severity'] =
+          absSpd < 20 ? 'minor' : absSpd <= 50 ? 'serious' : 'critical';
+        a.state =
+          severity === 'minor'
+            ? 'hurt_minor'
+            : severity === 'serious'
+              ? 'injured_down'
+              : 'critical_down';
+        a.stateTimer = severity === 'minor' ? 4.5 : severity === 'serious' ? 16 : 22;
+        if (d > 0.01) {
+          a.activeX += (dx / d) * (severity === 'minor' ? 1.8 : 2.6);
+          a.activeZ += (dz / d) * (severity === 'minor' ? 1.8 : 2.6);
+        }
+        // Gather nearby pedestrians in a ring around serious/critical accidents
+        if (severity !== 'minor') {
+          const gatherR = severity === 'critical' ? 60 : 35;
+          let ringIdx = 0;
+          for (let j = 0; j < actors.length; j++) {
+            const b = actors[j];
+            if (j === i || !b.root.visible || b.state === 'injured_down' || b.state === 'critical_down' || b.routine === 'sit') continue;
+            const bd = Math.hypot(b.activeX - a.activeX, b.activeZ - a.activeZ);
+            if (bd < gatherR) {
+              b.state = 'investigate';
+              b.stateTimer = severity === 'critical' ? 20 : 14;
+              b.gatherX = a.activeX;
+              b.gatherZ = a.activeZ;
+              b.gatherAngle = (ringIdx * 0.85) % (Math.PI * 2);
+              ringIdx++;
+            }
+          }
+        }
+        return {
+          hit: true,
+          severity,
+          npcId: a.profile.id,
+          npcName: a.profile.name,
+          x: a.activeX,
+          z: a.activeZ,
+          speedKmh: absSpd,
+        };
+      }
+    }
+    return null;
+  };
+
+  const triggerPanicAt = (x: number, z: number) => {
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (!a.root.visible || a.routine === 'sit') continue;
+      if (Math.hypot(a.activeX - x, a.activeZ - z) < 55) {
+        a.state = 'flee';
+        a.stateTimer = 14;
+        a.gatherX = x;
+        a.gatherZ = z;
+      }
+    }
+  };
+
   const update = (dt: number, time: number, playerPos: THREE.Vector3) => {
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
@@ -445,6 +540,72 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
         continue;
       }
       a.root.visible = true;
+
+      if (a.state !== 'normal') {
+        a.stateTimer -= dt;
+        if (a.state === 'injured_down' || a.state === 'critical_down') {
+          a.root.position.set(a.activeX, a.baseY + 0.16, a.activeZ);
+          a.root.rotation.x = THREE.MathUtils.damp(a.root.rotation.x, Math.PI * 0.48, 8, dt);
+          if (a.stateTimer <= 0) {
+            a.state = 'normal';
+            a.root.rotation.x = 0;
+          }
+          continue;
+        }
+        if (a.state === 'hurt_minor') {
+          a.root.position.set(a.activeX, a.baseY, a.activeZ);
+          a.root.rotation.x = Math.sin(time * 12) * 0.18;
+          a.rightArm.rotation.x = -2.2 + Math.sin(time * 10) * 0.4;
+          if (a.stateTimer <= 0) {
+            a.state = 'normal';
+            a.root.rotation.x = 0;
+          }
+          continue;
+        }
+        if (a.state === 'investigate') {
+          const tx = a.gatherX + Math.cos(a.gatherAngle) * 4.1;
+          const tz = a.gatherZ + Math.sin(a.gatherAngle) * 4.1;
+          const dx = tx - a.activeX;
+          const dz = tz - a.activeZ;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.5) {
+            const step = Math.min(d, dt * 4.8);
+            a.activeX += (dx / d) * step;
+            a.activeZ += (dz / d) * step;
+            const stride = Math.sin(time * 12 + a.phase) * 0.65;
+            a.leftLeg.rotation.x = stride;
+            a.rightLeg.rotation.x = -stride;
+            a.leftArm.rotation.x = -stride * 0.7;
+            a.rightArm.rotation.x = stride * 0.7;
+          } else {
+            a.leftLeg.rotation.x = 0;
+            a.rightLeg.rotation.x = 0;
+            a.rightArm.rotation.x = -1.25; // concern / calling 108 gesture
+          }
+          a.root.position.set(a.activeX, a.baseY, a.activeZ);
+          a.root.rotation.y = Math.atan2(a.gatherX - a.activeX, a.gatherZ - a.activeZ);
+          if (a.stateTimer <= 0) a.state = 'normal';
+          continue;
+        }
+        if (a.state === 'flee') {
+          const dx = a.activeX - a.gatherX;
+          const dz = a.activeZ - a.gatherZ;
+          const d = Math.max(0.1, Math.hypot(dx, dz));
+          a.activeX += (dx / d) * dt * 5.6;
+          a.activeZ += (dz / d) * dt * 5.6;
+          const stride = Math.sin(time * 14 + a.phase) * 0.78;
+          a.leftLeg.rotation.x = stride;
+          a.rightLeg.rotation.x = -stride;
+          a.leftArm.rotation.x = -2.4;
+          a.rightArm.rotation.x = -2.4;
+          a.root.position.set(a.activeX, a.baseY, a.activeZ);
+          a.root.rotation.y = Math.atan2(dx, dz);
+          if (a.stateTimer <= 0) a.state = 'normal';
+          continue;
+        }
+      }
+
+      a.root.rotation.x = THREE.MathUtils.damp(a.root.rotation.x, 0, 8, dt);
 
       if (a.routine === 'sit') {
         // Calm seated citizen facing toward the street
@@ -466,7 +627,14 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
         a.activeX = a.baseX + Math.cos(a.angle) * (a.patrolRadius * 0.4);
         a.activeZ = a.baseZ + Math.sin(a.angle) * (a.patrolRadius * 0.4);
         a.root.position.set(a.activeX, a.baseY, a.activeZ);
-        a.root.rotation.y = -a.angle;
+        const playerDistSq =
+          (playerPos.x - a.activeX) * (playerPos.x - a.activeX) +
+          (playerPos.z - a.activeZ) * (playerPos.z - a.activeZ);
+        if (playerDistSq < 11 * 11) {
+          a.root.rotation.y = Math.atan2(playerPos.x - a.activeX, playerPos.z - a.activeZ);
+        } else {
+          a.root.rotation.y = -a.angle;
+        }
         if (distSq < 150 * 150) {
           const swing = Math.sin(time * 3.5 + a.phase) * 0.35;
           a.leftArm.rotation.x = a.routine === 'pray' ? -1.1 : swing;
@@ -477,12 +645,19 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
         continue;
       }
 
-      // Smooth circular walking patrol
+      // Smooth circular walking patrol with articulated bobbing stride
       a.angle += (a.speed / Math.max(2, a.patrolRadius)) * dt;
       a.activeX = a.baseX + Math.cos(a.angle) * a.patrolRadius;
       a.activeZ = a.baseZ + Math.sin(a.angle) * a.patrolRadius;
-      a.root.position.set(a.activeX, a.baseY, a.activeZ);
-      a.root.rotation.y = -a.angle;
+      const bob = Math.abs(Math.sin(time * 6.5 + a.phase)) * 0.05;
+      a.root.position.set(a.activeX, a.baseY + bob, a.activeZ);
+      const pdSq =
+        (playerPos.x - a.activeX) * (playerPos.x - a.activeX) +
+        (playerPos.z - a.activeZ) * (playerPos.z - a.activeZ);
+      a.root.rotation.y =
+        pdSq < 7 * 7
+          ? Math.atan2(playerPos.x - a.activeX, playerPos.z - a.activeZ)
+          : -a.angle;
 
       if (distSq < 140 * 140) {
         const stride = Math.sin(time * 6.5 + a.phase) * 0.48;
@@ -497,6 +672,8 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
   return {
     group,
     getNearestInteractable,
+    checkVehicleImpact,
+    triggerPanicAt,
     update,
     dispose: () => {
       torsoGeo.dispose();

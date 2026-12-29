@@ -45,6 +45,8 @@ export interface CityWorld {
   getNearestVideoScreen: (playerPos: THREE.Vector3) => VideoScreenHudState | null;
   isNearEventGround: (playerPos: THREE.Vector3) => boolean;
   isNearMarriageHall: (playerPos: THREE.Vector3) => boolean;
+  triggerRallyPanic: () => void;
+  isRallyPanicActive: () => boolean;
   update: (dt: number, time: number, nightFactor: number, wetFactor: number, playerPos?: THREE.Vector3) => void;
   setDetailLevel: (showFineDetails: boolean) => void;
   dispose: () => void;
@@ -1028,21 +1030,21 @@ export function buildCity(
       slab.receiveShadow = true;
       group.add(slab);
 
-      // 4 Realistic Fuel Stations!
+      // 4 Realistic Fuel Stations (Tamil Nadu INR prices ₹102–₹108/L)!
       if (bx === 3 && bz === 3) {
-        buildFuelStation('midtown_fuel', 'Midtown Energy', cx, cz, 1.89);
+        buildFuelStation('midtown_fuel', 'Midtown Energy', cx, cz, 102.63);
         continue;
       }
       if (bx === 2 && bz === 4) {
-        buildFuelStation('park_fuel', 'Emerald Energy', cx, cz, 1.79);
+        buildFuelStation('park_fuel', 'Emerald Energy', cx, cz, 103.85);
         continue;
       }
       if (bx === 1 && bz === 1) {
-        buildFuelStation('north_fuel', 'Northgate Fuel', cx, cz, 1.92);
+        buildFuelStation('north_fuel', 'Northgate Fuel', cx, cz, 106.4);
         continue;
       }
       if (bx === 5 && bz === 3) {
-        buildFuelStation('harbor_fuel', 'Harbor Bay Fuel', cx, cz, 1.85);
+        buildFuelStation('harbor_fuel', 'Harbor Bay Fuel', cx, cz, 107.9);
         continue;
       }
 
@@ -1285,6 +1287,77 @@ export function buildCity(
     if (canopyInst2.instanceColor) canopyInst2.instanceColor.needsUpdate = true;
     if (canopyInst3.instanceColor) canopyInst3.instanceColor.needsUpdate = true;
     group.add(trunkInst, branchLInst, branchRInst, canopyInst1, canopyInst2, canopyInst3);
+  }
+
+  // 7b. Instanced Curved Coconut / Palm Trees (curved segmented trunk + 8 arched frond blades)
+  const palmSpots: Array<{ x: number; z: number; scale: number; rot: number }> = [
+    // Coastal & Beach palm avenue
+    ...Array.from({ length: 14 }, (_, i) => ({ x: 405 + (i % 2) * 14, z: 210 + i * 16, scale: 0.95 + (i % 3) * 0.12, rot: i * 0.9 })),
+    // Vayalur paddy-edge palms
+    ...Array.from({ length: 14 }, (_, i) => ({ x: -392 + (i % 4) * 32, z: -342 + Math.floor(i / 4) * 34, scale: 0.9 + (i % 3) * 0.14, rot: i * 1.4 })),
+    // Midtown boulevard accent palms
+    { x: -18, z: -102, scale: 0.92, rot: 0.4 },
+    { x: 18, z: -102, scale: 0.96, rot: 2.7 },
+    { x: -18, z: 102, scale: 0.9, rot: 1.3 },
+    { x: 18, z: 102, scale: 0.95, rot: 4.1 },
+    { x: -18, z: 218, scale: 0.98, rot: 0.8 },
+    { x: 18, z: 218, scale: 0.94, rot: 3.6 },
+    { x: 378, z: -260, scale: 1.0, rot: 2.1 },
+    { x: 410, z: -245, scale: 0.96, rot: 0.6 },
+  ];
+  if (palmSpots.length > 0) {
+    const pCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.45, 2.8, 0.1),
+      new THREE.Vector3(0.95, 5.6, 0.05),
+      new THREE.Vector3(1.15, 8.2, 0),
+    ]);
+    const pTrunkGeo = new THREE.TubeGeometry(pCurve, 8, 0.24, 6, false);
+    const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.94 });
+    treeMaterials.push(pTrunkMat);
+    const pTrunkInst = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, palmSpots.length);
+    pTrunkInst.castShadow = !isSoftwareGl;
+
+    const fCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(1.25, 0.55, 0),
+      new THREE.Vector3(2.45, -0.35, 0),
+      new THREE.Vector3(3.15, -1.25, 0),
+    ]);
+    const frondGeo = new THREE.TubeGeometry(fCurve, 5, 0.14, 4, false);
+    frondGeo.scale(1, 0.28, 2.2);
+    const frondMat = new THREE.MeshStandardMaterial({ color: 0x2f6e2d, roughness: 0.82 });
+    treeMaterials.push(frondMat);
+    const frondsPerPalm = 8;
+    const frondInst = new THREE.InstancedMesh(frondGeo, frondMat, palmSpots.length * frondsPerPalm);
+    const dummy = new THREE.Object3D();
+    const fColor = new THREE.Color();
+    palmSpots.forEach((p, i) => {
+      dummy.position.set(p.x, 0.12, p.z);
+      dummy.rotation.set(0, p.rot, 0);
+      dummy.scale.setScalar(p.scale);
+      dummy.updateMatrix();
+      pTrunkInst.setMatrixAt(i, dummy.matrix);
+      const topX = p.x + Math.cos(p.rot) * 1.15 * p.scale;
+      const topZ = p.z - Math.sin(p.rot) * 1.15 * p.scale;
+      const topY = 0.12 + 8.1 * p.scale;
+      for (let f = 0; f < frondsPerPalm; f++) {
+        const idx = i * frondsPerPalm + f;
+        dummy.position.set(topX, topY, topZ);
+        dummy.rotation.set(0.18 + (f % 2) * 0.22, p.rot + (f / frondsPerPalm) * Math.PI * 2, 0);
+        dummy.scale.setScalar(p.scale * (0.9 + (f % 3) * 0.08));
+        dummy.updateMatrix();
+        frondInst.setMatrixAt(idx, dummy.matrix);
+        fColor.setRGB(0.16 + (f % 2) * 0.05, 0.43 + (f % 3) * 0.05, 0.16);
+        frondInst.setColorAt(idx, fColor);
+      }
+    });
+    pTrunkInst.instanceMatrix.needsUpdate = true;
+    frondInst.instanceMatrix.needsUpdate = true;
+    if (frondInst.instanceColor) frondInst.instanceColor.needsUpdate = true;
+    pTrunkInst.computeBoundingSphere();
+    frondInst.computeBoundingSphere();
+    group.add(pTrunkInst, frondInst);
   }
 
   // 8. Instanced Streetlamps + Warm Night Light Pools (single draw call)
@@ -1588,6 +1661,8 @@ export function buildCity(
     getNearestVideoScreen: worldEvents.getNearestVideoScreen,
     isNearEventGround: worldEvents.isNearEventGround,
     isNearMarriageHall: worldEvents.isNearMarriageHall,
+    triggerRallyPanic: worldEvents.triggerRallyPanic,
+    isRallyPanicActive: worldEvents.isRallyPanicActive,
     update,
     setDetailLevel: (showFineDetails: boolean) => {
       fineDetailGroup.visible = showFineDetails;

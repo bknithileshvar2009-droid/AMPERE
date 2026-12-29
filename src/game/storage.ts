@@ -23,7 +23,7 @@ export function detectDefaultQuality(): GraphicsQuality {
 
 export function createDefaultSave(): SaveData {
   return {
-    credits: 650,
+    credits: 12500,
     distanceKm: 0,
     fuelL: FUEL_CAPACITY_L,
     checkpointsTotal: 0,
@@ -44,7 +44,7 @@ export function createDefaultSave(): SaveData {
     shadowsEnabled: true,
     effectsEnabled: true,
     autoCycleTime: true,
-    timeOfDay: 17.2,
+    timeOfDay: 10.5,
     weather: 'clear' as WeatherMode,
     muted: false,
     soundVolume: 0.85,
@@ -94,6 +94,56 @@ export function createDefaultSave(): SaveData {
     restaurantOrders: [],
     activeWaypoint: null,
     eventTheme: 'tvk',
+    hunger: 92,
+    stamina: 95,
+    inventory: [
+      { id: 'inv_chai', name: 'Filter Coffee', category: 'food', qty: 2, valueInr: 35 },
+      { id: 'inv_flowers', name: 'Jasmine Garland', category: 'gift', qty: 1, valueInr: 120 },
+    ],
+    jobsCompleted: 0,
+    activeCompanionId: null,
+    musicEnabled: true,
+    musicVolume: 0.55,
+    steeringStyle: detectDefaultTouch() ? 'wheel' : 'joystick',
+    bankINR: 25000,
+    malaiWorn: false,
+    irumudiCollected: false,
+    alagarVisited: false,
+    sabarimalaiCompleted: false,
+    dayCount: 1,
+    yearCount: 1,
+    electionYear: 4,
+    rulingParty: 'tvk',
+    reputation: 10,
+    playerHealth: 100,
+    flatTire: false,
+    engineDead: false,
+    petrolCanLiters: 0,
+    activeNews: [
+      {
+        id: 'news_init_1',
+        titleEn: 'Clear skies over Trichy & Vayalur paddy roads today',
+        titleTa: 'இன்று திருச்சி மற்றும் வயலூர் பகுதிகளில் தெளிவான வானிலை',
+        category: 'weather',
+        timestampMs: Date.now() - 120000,
+      },
+      {
+        id: 'news_init_2',
+        titleEn: 'IPL Night Match & Concert preparations underway in East Zone',
+        titleTa: 'கிழக்கு மண்டலத்தில் IPL போட்டி மற்றும் இசை நிகழ்ச்சி ஏற்பாடுகள் தீவிரம்',
+        category: 'sports',
+        timestampMs: Date.now() - 60000,
+      },
+    ],
+    transactionLog: [
+      {
+        id: 'tx_init_1',
+        label: 'Opening Bank Balance',
+        amountInr: 12500,
+        category: 'bank',
+        timestampMs: Date.now() - 360000,
+      },
+    ],
   };
 }
 
@@ -213,6 +263,79 @@ export function loadSaveData(): SaveData {
         parsed.eventTheme === 'aiadmk'
           ? parsed.eventTheme
           : 'tvk',
+      // Always lock natural day/night cycle ON
+      autoCycleTime: true,
+      hunger:
+        typeof parsed.hunger === 'number' && Number.isFinite(parsed.hunger)
+          ? Math.max(0, Math.min(100, parsed.hunger))
+          : 92,
+      stamina:
+        typeof parsed.stamina === 'number' && Number.isFinite(parsed.stamina)
+          ? Math.max(0, Math.min(100, parsed.stamina))
+          : 95,
+      inventory: Array.isArray(parsed.inventory) ? parsed.inventory : defaults.inventory,
+      jobsCompleted:
+        typeof parsed.jobsCompleted === 'number' && Number.isFinite(parsed.jobsCompleted)
+          ? Math.max(0, parsed.jobsCompleted)
+          : 0,
+      activeCompanionId:
+        typeof parsed.activeCompanionId === 'string' ? parsed.activeCompanionId : null,
+      musicEnabled:
+        typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : true,
+      musicVolume:
+        typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+          ? Math.max(0, Math.min(1, parsed.musicVolume))
+          : 0.55,
+      steeringStyle:
+        parsed.steeringStyle === 'wheel' || parsed.steeringStyle === 'arrows'
+          ? parsed.steeringStyle
+          : defaults.steeringStyle,
+      bankINR:
+        typeof parsed.bankINR === 'number' && Number.isFinite(parsed.bankINR)
+          ? Math.max(0, parsed.bankINR)
+          : 25000,
+      malaiWorn: Boolean(parsed.malaiWorn),
+      irumudiCollected: Boolean(parsed.irumudiCollected),
+      alagarVisited: Boolean(parsed.alagarVisited),
+      sabarimalaiCompleted: Boolean(parsed.sabarimalaiCompleted),
+      dayCount:
+        typeof parsed.dayCount === 'number' && Number.isFinite(parsed.dayCount)
+          ? Math.max(1, Math.floor(parsed.dayCount))
+          : 1,
+      yearCount:
+        typeof parsed.yearCount === 'number' && Number.isFinite(parsed.yearCount)
+          ? Math.max(1, Math.floor(parsed.yearCount))
+          : 1,
+      electionYear:
+        typeof parsed.electionYear === 'number' && Number.isFinite(parsed.electionYear)
+          ? Math.max(4, Math.floor(parsed.electionYear))
+          : 4,
+      rulingParty:
+        parsed.rulingParty === 'dmk' ||
+        parsed.rulingParty === 'bjp' ||
+        parsed.rulingParty === 'aiadmk' ||
+        parsed.rulingParty === 'ntk' ||
+        parsed.rulingParty === 'tvk'
+          ? parsed.rulingParty
+          : 'tvk',
+      reputation:
+        typeof parsed.reputation === 'number' && Number.isFinite(parsed.reputation)
+          ? Math.max(-100, Math.min(100, Math.round(parsed.reputation)))
+          : 10,
+      playerHealth:
+        typeof parsed.playerHealth === 'number' && Number.isFinite(parsed.playerHealth)
+          ? Math.max(20, Math.min(100, Math.round(parsed.playerHealth)))
+          : 100,
+      flatTire: Boolean(parsed.flatTire),
+      engineDead: Boolean(parsed.engineDead),
+      petrolCanLiters:
+        typeof parsed.petrolCanLiters === 'number' && Number.isFinite(parsed.petrolCanLiters)
+          ? Math.max(0, Math.min(5, parsed.petrolCanLiters))
+          : 0,
+      activeNews: Array.isArray(parsed.activeNews) ? parsed.activeNews.slice(0, 18) : defaults.activeNews,
+      transactionLog: Array.isArray(parsed.transactionLog)
+        ? parsed.transactionLog.slice(0, 30)
+        : defaults.transactionLog,
     };
   } catch {
     return defaults;

@@ -553,18 +553,18 @@ function buildPriceBoardTexture(
   ctx.font = '600 18px Oxanium, sans-serif';
   ctx.fillText(name.toUpperCase().slice(0, 14), 128, 96);
 
-  // Price rows
+  // Price rows (realistic Tamil Nadu INR fuel pricing)
   const rows = [
-    { label: 'AERO JET', price: pricePerL.toFixed(2), color: '#38bdf8' },
-    { label: 'HYPER', price: (pricePerL + 0.25).toFixed(2), color: '#34d399' },
-    { label: 'CHARGE', price: '0.45', color: '#f59e0b' },
+    { label: 'PETROL', price: `₹${pricePerL.toFixed(2)}`, color: '#38bdf8' },
+    { label: 'DIESEL', price: `₹${(pricePerL - 8.4).toFixed(2)}`, color: '#34d399' },
+    { label: 'EV FAST', price: '₹14.50', color: '#f59e0b' },
   ];
   rows.forEach((r, i) => {
     const y = 136 + i * 74;
     ctx.fillStyle = '#060a10';
     ctx.fillRect(18, y, 220, 58);
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 16px Oxanium, sans-serif';
+    ctx.font = '600 15px Oxanium, sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText(r.label, 28, y + 36);
     ctx.fillStyle = r.color;

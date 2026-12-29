@@ -15,7 +15,7 @@ export interface EnvironmentSystem {
     weather: WeatherMode;
     focusPos: THREE.Vector3;
     onThunder?: () => void;
-  }) => { nightFactor: number; wetFactor: number };
+  }) => { nightFactor: number; wetFactor: number; exposure: number };
   setShadowRange: (range: number, enabled: boolean, mapSize?: number) => void;
   setFogScale: (scale: number) => void;
   setEffectsEnabled: (enabled: boolean) => void;
@@ -314,12 +314,18 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
     const activeElev = sunElev >= -0.05 ? sunElev : 0.55;
     const dirX = sunElev >= -0.05 ? sunCos : -0.45;
     const dirZ = sunElev >= -0.05 ? -0.65 : 0.62;
+    // Texel-snapped shadow target so soft shadows never shimmer or crawl while driving
+    const halfRange = sunLight.shadow.camera.right || 110;
+    const mapRes = sunLight.shadow.mapSize.width || 1024;
+    const texelSize = (halfRange * 2) / mapRes;
+    const snapX = Math.round(focusPos.x / texelSize) * texelSize;
+    const snapZ = Math.round(focusPos.z / texelSize) * texelSize;
     sunLight.position.set(
-      focusPos.x + dirX * 140,
+      snapX + dirX * 140,
       focusPos.y + Math.max(24, activeElev * 165),
-      focusPos.z + dirZ * 140
+      snapZ + dirZ * 140
     );
-    sunLight.target.position.copy(focusPos);
+    sunLight.target.position.set(snapX, focusPos.y, snapZ);
 
     if (sunElev >= -0.05) {
       sunLight.color.copy(_sunColor);
@@ -396,7 +402,15 @@ export function createEnvironment(scene: THREE.Scene, isSoftwareGl: boolean): En
       rainGeo.attributes.position.needsUpdate = true;
     }
 
-    return { nightFactor, wetFactor: smoothWet };
+    // Dynamic ACESFilmic exposure tuned per natural Indian time-of-day
+    const exposure =
+      nightFactor > 0.5
+        ? THREE.MathUtils.lerp(1.12, 1.24, nightFactor)
+        : sunsetFactor > 0.25
+        ? THREE.MathUtils.lerp(0.98, 1.12, sunsetFactor)
+        : THREE.MathUtils.lerp(1.05, 0.96, dayFactor);
+
+    return { nightFactor, wetFactor: smoothWet, exposure };
   };
 
   return {

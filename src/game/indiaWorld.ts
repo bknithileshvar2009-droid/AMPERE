@@ -39,8 +39,8 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'Midtown Market',
     interiorTheme: 'Warm teak tables, brass filter-coffee counter & aroma lamps',
     actions: [
-      { id: 'coffee', label: 'Filter Coffee', cost: 15, effectLabel: '+15% Integrity' },
-      { id: 'thali', label: 'Royal Banana Leaf Meal', cost: 40, effectLabel: '+45% Integrity' },
+      { id: 'coffee', label: 'Filter Coffee', cost: 40, effectLabel: '+20% Stamina · +15% Hunger' },
+      { id: 'thali', label: 'Royal Banana Leaf Meal', cost: 220, effectLabel: '+45% Hunger · +40% Hull' },
     ],
   },
   {
@@ -55,8 +55,8 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'South Boulevard',
     interiorTheme: 'Glass pastry cases, fresh plum cakes & pastel tiled counter',
     actions: [
-      { id: 'cake', label: 'Plum Cake & Tea', cost: 20, effectLabel: '+20% Integrity' },
-      { id: 'gift_box', label: 'Gift Sweet Box', cost: 35, effectLabel: '+25 Social Rep' },
+      { id: 'cake', label: 'Plum Cake & Tea', cost: 80, effectLabel: '+25% Hunger · +20% Stamina' },
+      { id: 'gift_box', label: 'Gift Sweet Box', cost: 350, effectLabel: '+25 Relationship · Gift' },
     ],
   },
   {
@@ -71,8 +71,8 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'West Residency',
     interiorTheme: 'Chandelier lobby, carved stone reception & quiet suite',
     actions: [
-      { id: 'rest', label: 'Rest & Full Service', cost: 60, effectLabel: '100% Hull + 60L Fuel' },
-      { id: 'tea_lounge', label: 'Lobby Chai', cost: 10, effectLabel: '+12% Integrity' },
+      { id: 'rest', label: 'Day Suite + Fuel Valet', cost: 1800, effectLabel: '100% Stamina/Hull + 40L' },
+      { id: 'tea_lounge', label: 'Lobby Chai & Snacks', cost: 140, effectLabel: '+25% Hunger · +18% Stamina' },
     ],
   },
   {
@@ -87,8 +87,8 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'West Commercial Hub',
     interiorTheme: 'Multi-level skylit atrium with boutiques & electronics',
     actions: [
-      { id: 'souvenir', label: 'Buy Cultural Gift', cost: 30, effectLabel: '+15 Social Rep' },
-      { id: 'accessory', label: 'Polish & Detailing', cost: 25, effectLabel: '+30% Integrity' },
+      { id: 'souvenir', label: 'Silk Shawl / Gift Box', cost: 950, effectLabel: '+30 Relationship · Gift' },
+      { id: 'accessory', label: 'Car Polish & Detailing', cost: 650, effectLabel: '+40% Integrity' },
     ],
   },
   {
@@ -103,8 +103,8 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'South Financial Row',
     interiorTheme: 'Granite banking hall, teller desks & digital ATM lobby',
     actions: [
-      { id: 'interest', label: 'Claim Savings Dividend', cost: 0, effectLabel: '+120 CR' },
-      { id: 'pay_fines', label: 'Settle Traffic Fines', cost: 0, effectLabel: 'Clear Penalty' },
+      { id: 'interest', label: 'Claim Savings Dividend', cost: 0, effectLabel: '+₹2,500' },
+      { id: 'pay_fines', label: 'Settle Traffic Fines', cost: 0, effectLabel: 'Clear Wanted/Fines' },
     ],
   },
   {
@@ -119,8 +119,8 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'West Civic Zone',
     interiorTheme: 'Clean triage reception, pharmacy & emergency ambulance bay',
     actions: [
-      { id: 'checkup', label: 'Full Safety & Hull Check', cost: 45, effectLabel: '100% Integrity' },
-      { id: 'first_aid', label: 'Quick Patch Kit', cost: 15, effectLabel: '+35% Integrity' },
+      { id: 'checkup', label: 'Full Checkup & Repair', cost: 1200, effectLabel: '100% Integrity/Stamina' },
+      { id: 'first_aid', label: 'First Aid Kit', cost: 280, effectLabel: '+35% Integrity/Stamina' },
     ],
   },
   {
@@ -135,7 +135,7 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'IT Corridor',
     interiorTheme: 'Glass conference floor, co-working lounge & EV lab',
     actions: [
-      { id: 'pitch', label: 'Pitch Flying EV Concept', cost: 0, effectLabel: '+110 CR' },
+      { id: 'pitch', label: 'Pitch Flying EV Concept', cost: 0, effectLabel: '+₹3,200' },
       { id: 'network', label: 'Meet Founders', cost: 0, effectLabel: '+20 Social Rep' },
     ],
   },
@@ -151,7 +151,7 @@ export const BUSINESS_DEFS: BusinessDef[] = [
     district: 'Administrative District',
     interiorTheme: 'Indo-Saracenic domed hall, civic service counters & police desk',
     actions: [
-      { id: 'permit', label: 'Claim Heritage Air Permit', cost: 0, effectLabel: '+150 CR (Once)' },
+      { id: 'permit', label: 'Claim Heritage Air Permit', cost: 0, effectLabel: '+₹5,000 (Once)' },
       { id: 'pay_fines', label: 'Pay Traffic Fine at Desk', cost: 0, effectLabel: 'Clear Fines' },
     ],
   },

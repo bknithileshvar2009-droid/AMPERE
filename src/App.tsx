@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  Briefcase,
   Building2,
   Camera,
   Cloud,
   CloudRain,
   Footprints,
   Fuel,
+  Heart,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Pause,
   PlaneLanding,
   PlaneTakeoff,
@@ -32,6 +36,7 @@ import { SmartphoneModal } from './components/SmartphoneModal';
 import { SpeedCluster } from './components/SpeedCluster';
 import { TouchControls } from './components/TouchControls';
 import { SkylineEngine } from './game/engine';
+import { formatInr } from './game/lifeSimData';
 import { EventThemeId, HudSnapshot, MapMarker } from './game/types';
 
 export default function App() {
@@ -40,6 +45,23 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [markers, setMarkers] = useState<MapMarker[]>([]);
   const [showPhone, setShowPhone] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        const ori = (screen as unknown as { orientation?: { lock?: (m: string) => Promise<void> } }).orientation;
+        ori?.lock?.('landscape').catch(() => {});
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      // Fullscreen optional on unsupported browsers
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -197,7 +219,7 @@ export default function App() {
             <div className="text-right text-xs text-slate-200/85 hidden sm:block tabular-nums">
               <div>Aether S9 Electric · 16:9 Landscape</div>
               <div className="text-slate-300 mt-0.5">
-                {Math.round(hud.fuelL)}L Fuel · {hud.credits} CR
+                {Math.round(hud.fuelL)}L Fuel · {formatInr(hud.credits)}
               </div>
             </div>
           </div>
@@ -225,7 +247,7 @@ export default function App() {
             </div>
 
             <p className="text-xs text-slate-300/85 tracking-wide">
-              WASD Drive/Walk · V Enter/Exit · B Bell · Space Lift · Shift Boost · E Interact · C Cam · Esc Pause
+              WASD Drive/Walk · H Horn · V Enter/Exit · B Bell · Space Lift · Shift Boost · E Interact · C Cam · U Phone
             </p>
           </div>
         </div>
@@ -248,6 +270,7 @@ export default function App() {
                     checkpointZ={hud.nextCheckpointZ}
                     waypointX={hud.activeWaypoint?.x ?? null}
                     waypointZ={hud.activeWaypoint?.z ?? null}
+                    blockedZones={hud.blockedZones}
                     size={hud.showTouchControls ? 104 : 130}
                   />
                   <div
@@ -255,6 +278,39 @@ export default function App() {
                     style={{ backgroundColor: 'rgba(8, 12, 20, 0.8)' }}
                   >
                     {hud.districtName} · {hud.police.speedLimitKmh} km/h
+                  </div>
+                  <div
+                    className="flex flex-col gap-1 w-full px-2 py-1 rounded-lg border border-white/10 text-[10px] tabular-nums"
+                    style={{ backgroundColor: 'rgba(8, 12, 20, 0.82)' }}
+                  >
+                    <div className="flex items-center justify-between font-semibold text-amber-300">
+                      <span>{formatInr(hud.credits)}</span>
+                      <span className="text-slate-400">
+                        Yr {hud.yearCount} · {Math.floor(hud.timeOfDay).toString().padStart(2, '0')}:
+                        {Math.floor((hud.timeOfDay % 1) * 60).toString().padStart(2, '0')}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[9px]">
+                      <span className={hud.reputation >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                        Rep {hud.reputation >= 0 ? `+${hud.reputation}` : hud.reputation}
+                      </span>
+                      {hud.malaiWorn && (
+                        <span className="text-amber-200 font-semibold">Mala Worn</span>
+                      )}
+                      {hud.flatTire && (
+                        <span className="text-rose-300 font-semibold">Flat Tire!</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[9px] text-orange-300 w-4">F</span>
+                      <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-orange-400" style={{ width: `${hud.hunger}%` }} />
+                      </div>
+                      <span className="text-[9px] text-emerald-300 w-4">S</span>
+                      <div className="flex-1 h-1 rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-full bg-emerald-400" style={{ width: `${hud.stamina}%` }} />
+                      </div>
+                    </div>
                   </div>
                 </div>
                 {hud.showTouchControls && (
@@ -278,21 +334,101 @@ export default function App() {
               <div className="flex flex-col items-center gap-1.5 text-center max-w-sm">
                 {hud.police.wanted && (
                   <div
-                    className="flex flex-col items-center gap-0.5 px-3.5 py-1.5 rounded-xl border border-blue-400/60 text-xs font-semibold text-blue-100"
-                    style={{ backgroundColor: 'rgba(15, 28, 72, 0.92)' }}
+                    className={`flex flex-col items-center gap-0.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold ${
+                      hud.police.singamActive
+                        ? 'border-red-400/80 text-red-100'
+                        : 'border-blue-400/60 text-blue-100'
+                    }`}
+                    style={{
+                      backgroundColor: hud.police.singamActive
+                        ? 'rgba(82, 12, 18, 0.94)'
+                        : 'rgba(15, 28, 72, 0.92)',
+                    }}
                   >
                     <div className="flex items-center gap-1.5 whitespace-nowrap">
                       <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
-                      <span className="text-amber-300">
-                        {'★'.repeat(Math.max(1, hud.police.wantedLevel))}
+                      {hud.police.singamActive && (
+                        <span className="px-1.5 py-0.5 rounded bg-red-500/35 text-[9px] tracking-wider uppercase font-bold text-amber-200">
+                          SINGAM
+                        </span>
+                      )}
+                      <span className="text-amber-300 tracking-wider">
+                        {'★'.repeat(Math.min(5, Math.max(1, hud.police.wantedLevel)))}
+                        <span className="text-white/25">
+                          {'★'.repeat(Math.max(0, 5 - Math.min(5, Math.max(1, hud.police.wantedLevel))))}
+                        </span>
                       </span>
-                      <span>{hud.police.reason} · Fine {hud.police.fineAmount} CR</span>
+                      <span>
+                        {hud.police.reason} · {formatInr(hud.police.fineAmount)}
+                      </span>
                     </div>
                     {hud.police.radioMessage && (
                       <div className="text-[10px] font-normal text-blue-200/90 max-w-xs truncate">
                         {hud.police.radioMessage}
                       </div>
                     )}
+                    {(hud.police.arrestProgress ?? 0) > 2 && (
+                      <div className="w-full mt-1">
+                        <div className="flex justify-between text-[9px] text-rose-200 mb-0.5">
+                          <span>ARRESTING...</span>
+                          <span>{Math.round(hud.police.arrestProgress ?? 0)}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                          <div
+                            className="h-full bg-red-500"
+                            style={{ width: `${Math.min(100, hud.police.arrestProgress ?? 0)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hud.activeJob && (
+                  <div
+                    className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-xl border border-teal-400/55 text-[11px] font-medium text-teal-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(8, 36, 36, 0.9)' }}
+                  >
+                    <Briefcase className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                    <span>
+                      {hud.activeJob.stage === 'pickup' ? 'Pickup' : 'Drop'}:{' '}
+                      {hud.activeJob.stage === 'pickup'
+                        ? hud.activeJob.job.pickupName
+                        : hud.activeJob.job.dropoffName}{' '}
+                      · {hud.activeJob.distanceM}m · {Math.ceil(hud.activeJob.timeLeftSec)}s
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.cancelJob()}
+                      className="text-slate-300 hover:text-white cursor-pointer"
+                      aria-label="Cancel job"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+
+                {hud.activeCompanionName && (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-0.5 rounded-xl border border-rose-400/45 text-[10px] font-medium text-rose-100 whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(42, 12, 24, 0.86)' }}
+                  >
+                    <Heart className="w-3 h-3 text-rose-300" />
+                    <span>
+                      {hud.activeCompanionName} · {hud.activeCompanionTier ?? 'Friend'}
+                    </span>
+                  </div>
+                )}
+
+                {hud.reactionToast && (
+                  <div
+                    className="px-3.5 py-1.5 rounded-xl border border-amber-400/50 text-[11px] text-amber-50 max-w-sm"
+                    style={{ backgroundColor: 'rgba(20, 14, 6, 0.92)' }}
+                  >
+                    <span className="font-semibold text-amber-300">{hud.reactionToast.speaker}: </span>
+                    <span>
+                      {hud.language === 'ta' ? hud.reactionToast.textTa : hud.reactionToast.textEn}
+                    </span>
                   </div>
                 )}
 
@@ -461,6 +597,16 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  title="Toggle Fullscreen"
+                  onClick={toggleFullscreen}
+                  className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
+                  style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
+                  aria-label="Toggle Fullscreen"
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
                   title="Pause (Esc)"
                   onClick={() => engineRef.current?.setPhase('paused')}
                   className="flex items-center justify-center w-9 h-9 rounded-xl border border-white/15 text-slate-100 hover:bg-white/10 transition-colors cursor-pointer"
@@ -510,7 +656,7 @@ export default function App() {
                     >
                       <span className="text-xs font-semibold text-white">{act.label}</span>
                       <span className="text-[10px] text-amber-300 mt-0.5 tabular-nums">
-                        {act.cost > 0 ? `${act.cost} CR · ` : 'Free · '}
+                        {act.cost > 0 ? `${formatInr(act.cost)} · ` : 'Free · '}
                         {act.effectLabel}
                       </span>
                     </button>
@@ -525,7 +671,7 @@ export default function App() {
             {/* Center-Bottom interactive Bilingual Tamil & English NPC Dialogue Panel */}
             {hud.activeNpc && !hud.openBusiness && (
               <div
-                className="pointer-events-auto mx-auto mb-24 w-[min(440px,92vw)] rounded-2xl border border-amber-400/45 p-4 text-left"
+                className="pointer-events-auto mx-auto mb-16 sm:mb-20 w-[min(440px,92vw)] max-h-[42vh] overflow-y-auto rounded-2xl border border-amber-400/45 p-3.5 text-left"
                 style={{ backgroundColor: 'rgba(12, 16, 26, 0.96)' }}
               >
                 <div className="flex items-start justify-between gap-2 mb-2">
@@ -589,9 +735,11 @@ export default function App() {
                     {hud.activeNpc.tamilLine}
                   </p>
                 )}
-                {hud.activeNpc.speechStatus && (
-                  <p className="text-[10px] text-sky-200/80 mb-1.5">
-                    {hud.activeNpc.speechStatus}
+                {(hud.activeNpc.speechStatus || (!hud.tamilVoiceAvailable && hud.language === 'ta')) && (
+                  <p className="text-[10px] text-sky-200/85 mb-1.5">
+                    {!hud.tamilVoiceAvailable && hud.language === 'ta'
+                      ? 'Audio unavailable — Tamil text mode'
+                      : hud.activeNpc.speechStatus}
                   </p>
                 )}
                 <p className="text-xs text-slate-200 leading-relaxed mb-2">
@@ -647,7 +795,7 @@ export default function App() {
                 <Fuel className="w-5 h-5 text-amber-400 shrink-0" />
                 <div className="text-left">
                   <div className="text-xs font-semibold text-white whitespace-nowrap">
-                    {hud.nearStationName} · ${hud.nearStationPrice.toFixed(2)}/L
+                    {hud.nearStationName} · ₹{hud.nearStationPrice.toFixed(2)}/L
                   </div>
                   <div className="flex items-center gap-2 mt-1">
                     <div className="w-28 h-2 rounded-full bg-white/10 overflow-hidden">
@@ -665,17 +813,26 @@ export default function App() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.toggleRefuel()}
-                  className={`px-4 py-2 rounded-xl font-display text-xs font-bold tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                    hud.isRefueling
-                      ? 'bg-rose-500 text-white hover:bg-rose-400'
-                      : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                  }`}
-                >
-                  {hud.isRefueling ? 'STOP REFUEL' : 'REFUEL (E)'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.buyPetrolCan(2)}
+                    className="px-2.5 py-2 rounded-xl border border-amber-400/45 bg-amber-500/15 text-[10px] font-semibold text-amber-100 whitespace-nowrap cursor-pointer"
+                  >
+                    2L Can ₹210
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleRefuel()}
+                    className={`px-4 py-2 rounded-xl font-display text-xs font-bold tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                      hud.isRefueling
+                        ? 'bg-rose-500 text-white hover:bg-rose-400'
+                        : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                    }`}
+                  >
+                    {hud.isRefueling ? 'STOP REFUEL' : 'REFUEL (E)'}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -683,7 +840,7 @@ export default function App() {
             {!hud.openBusiness &&
               !hud.activeNpc &&
               !(hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.isWalking) &&
-              (hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell) && (
+              (hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell || (hud.nearJobMarker && !hud.activeJob)) && (
                 <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-2">
                   {hud.isWalking && hud.activeExploreSite && (
                     <button
@@ -744,6 +901,46 @@ export default function App() {
                       <span>Talk · {hud.nearNpc.name} (E)</span>
                     </button>
                   )}
+                  {hud.nearJobMarker && !hud.activeJob && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.startJob(hud.nearJobMarker!.id)}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-teal-400/60 text-xs font-semibold text-teal-100 hover:bg-teal-500/30 transition-colors whitespace-nowrap cursor-pointer"
+                      style={{ backgroundColor: 'rgba(8, 38, 38, 0.92)' }}
+                    >
+                      <Briefcase className="w-4 h-4 text-teal-300" />
+                      <span>
+                        Accept {hud.nearJobMarker.title} ({formatInr(hud.nearJobMarker.payInr)})
+                      </span>
+                    </button>
+                  )}
+                  {hud.nearAlagarTemple && !hud.malaiWorn && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.performAlagarMalaRitual()}
+                      className="px-4 py-2 rounded-xl border border-amber-400/70 bg-amber-500/25 text-xs font-semibold text-amber-100 whitespace-nowrap cursor-pointer"
+                    >
+                      Wear Black Mala &amp; Irumudi (₹150)
+                    </button>
+                  )}
+                  {hud.petrolCanLiters > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.pourPetrolCan()}
+                      className="px-4 py-2 rounded-xl border border-emerald-400/60 bg-emerald-500/25 text-xs font-semibold text-emerald-100 whitespace-nowrap cursor-pointer"
+                    >
+                      Pour {hud.petrolCanLiters}L Reserve Can
+                    </button>
+                  )}
+                  {hud.flatTire && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.repairFlatTire()}
+                      className="px-4 py-2 rounded-xl border border-rose-400/60 bg-rose-500/25 text-xs font-semibold text-rose-100 whitespace-nowrap cursor-pointer"
+                    >
+                      Repair Flat Tire (₹120)
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -779,7 +976,7 @@ export default function App() {
                     style={{ backgroundColor: 'rgba(28, 18, 8, 0.92)' }}
                   >
                     <span className="font-semibold text-amber-300 mr-1">FICTIONAL EVENT:</span>
-                    {(['tvk', 'dmk', 'bjp', 'aiadmk'] as EventThemeId[]).map((th) => (
+                    {(['tvk', 'ntk', 'dmk', 'bjp', 'aiadmk'] as EventThemeId[]).map((th) => (
                       <button
                         key={th}
                         type="button"
@@ -793,7 +990,53 @@ export default function App() {
                         {th}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.triggerRallyPanicNow()}
+                      className="ml-1 px-2 py-0.5 rounded bg-rose-500/35 border border-rose-400/60 font-bold text-rose-100 cursor-pointer"
+                    >
+                      {hud.rallyPanicActive ? 'Crowd Alert Active' : 'Trigger Crowd Panic'}
+                    </button>
                   </div>
+                )}
+              </div>
+            )}
+
+            {/* Live Concert Arena & IPL Stadium quick controls */}
+            {!hud.openBusiness && !hud.activeNpc && (hud.nearConcertArena || hud.nearCricketStadium) && (
+              <div className="pointer-events-auto mx-auto mb-2 flex flex-wrap items-center justify-center gap-2">
+                {hud.nearConcertArena && (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-pink-400/55 text-[11px] text-pink-100"
+                    style={{ backgroundColor: 'rgba(28, 10, 26, 0.92)' }}
+                  >
+                    <span className="font-semibold text-pink-300">
+                      {hud.stormPausedEvents ? 'CONCERT PAUSED (STORM):' : 'LIVE CONCERT:'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.triggerConcertMode('adhi')}
+                      className="px-2 py-0.5 rounded bg-pink-500/35 border border-pink-300/50 font-semibold cursor-pointer"
+                    >
+                      Adhi Live
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.triggerConcertMode('anirudh')}
+                      className="px-2 py-0.5 rounded bg-purple-500/35 border border-purple-300/50 font-semibold cursor-pointer"
+                    >
+                      Anirudh Live
+                    </button>
+                  </div>
+                )}
+                {hud.nearCricketStadium && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.triggerIplRoar()}
+                    className="px-3.5 py-1.5 rounded-xl border border-emerald-400/60 bg-emerald-950/90 text-[11px] font-semibold text-emerald-100 cursor-pointer"
+                  >
+                    IPL Stadium · Trigger Crowd Roar (CSK vs RCB)
+                  </button>
                 )}
               </div>
             )}
@@ -802,6 +1045,16 @@ export default function App() {
             {!hud.showTouchControls && (
               <div className="flex items-end justify-between">
                 <div className="pointer-events-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.honkHorn()}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400/45 text-xs font-medium text-amber-100 hover:bg-amber-500/20 transition-colors whitespace-nowrap cursor-pointer"
+                    style={{ backgroundColor: 'rgba(42, 24, 6, 0.8)' }}
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Horn (H)</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => engineRef.current?.cycleMode()}
@@ -867,16 +1120,115 @@ export default function App() {
             <TouchControls
               mode={hud.mode}
               isWalking={hud.isWalking}
+              steeringStyle={hud.steeringStyle}
               onSteer={(val) => engineRef.current?.setTouchInput({ touchSteer: val })}
               onThrottle={(val) => engineRef.current?.setTouchInput({ touchThrottle: val })}
               onReverse={(val) => engineRef.current?.setTouchInput({ touchReverse: val })}
               onBrake={(val) => engineRef.current?.setTouchInput({ touchBrake: val })}
               onAltitude={(val) => engineRef.current?.setTouchInput({ touchAltitude: val })}
               onBoost={(active) => engineRef.current?.setTouchInput({ touchBoost: active })}
+              onHandbrake={(active) => engineRef.current?.setTouchInput({ touchHandbrake: active })}
               onLand={() => engineRef.current?.triggerLand()}
               onSwitchMode={() => engineRef.current?.cycleMode()}
               onSwitchCamera={() => engineRef.current?.toggleCamera()}
+              onHorn={() => engineRef.current?.honkHorn()}
             />
+          )}
+
+          {/* Non-graphic Singam Task Force Encounter Choice Modal */}
+          {hud.police.encounterActive && (
+            <div
+              className="fixed inset-0 z-30 flex items-center justify-center p-4"
+              style={{ backgroundColor: 'rgba(18, 8, 10, 0.74)' }}
+            >
+              <div
+                className="rounded-2xl border border-red-400/60 p-6 text-center max-w-sm space-y-3"
+                style={{ backgroundColor: 'rgba(18, 10, 14, 0.96)' }}
+              >
+                <div className="flex items-center justify-center gap-2 text-amber-300 text-xs font-bold tracking-widest uppercase">
+                  <ShieldAlert className="w-4 h-4 text-red-400" />
+                  <span>Singam Special Officer Intercept</span>
+                </div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  &ldquo;Vandiya niruthu! Fine settle pannu!&rdquo;
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Your vehicle has been boxed in during a high-alert chase ({hud.police.wantedLevel}★).
+                  Choose to surrender and pay your fine or attempt to break away.
+                </p>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.surrenderAndPayFine()}
+                    className="py-2.5 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                  >
+                    Pay Bail {formatInr(Math.max(500, hud.police.totalFines || hud.police.fineAmount || 1500))}
+                  </button>
+                  {hud.lawyerAvailable ? (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.callLawyerForBail()}
+                      className="py-2.5 rounded-xl bg-sky-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                    >
+                      Call Lawyer (50% Off)
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.serveBriefSentence()}
+                      className="py-2.5 rounded-xl border border-slate-400/50 bg-white/10 text-slate-100 font-semibold text-xs cursor-pointer"
+                    >
+                      Serve Sentence (+8h)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.serveBriefSentence()}
+                    className="py-2 rounded-xl border border-white/20 bg-white/5 text-slate-200 font-medium text-[11px] cursor-pointer"
+                  >
+                    Custody (+8h · ₹300)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.attemptEscape()}
+                    className="py-2 rounded-xl border border-red-400/60 bg-red-500/20 text-red-100 font-semibold text-[11px] cursor-pointer"
+                  >
+                    Keep Escaping
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Smooth 108 Hospital Recovery Overlay (never a dead-end Game Over) */}
+          {hud.hospitalRecoveryActive && (
+            <div
+              className="fixed inset-0 z-30 flex items-center justify-center p-4"
+              style={{ backgroundColor: 'rgba(8, 16, 22, 0.78)' }}
+            >
+              <div
+                className="rounded-2xl border border-emerald-400/50 p-6 text-center max-w-sm space-y-3"
+                style={{ backgroundColor: 'rgba(10, 20, 26, 0.96)' }}
+              >
+                <div className="text-emerald-300 text-xs font-bold tracking-widest uppercase">
+                  108 Ambulance Recovery
+                </div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Discharged from Govt Hospital
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Health restored to 100%, time advanced +4h. Hospital bill paid:{' '}
+                  <span className="text-amber-300 font-semibold">{formatInr(hud.hospitalRecoveryBill)}</span>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.dismissHospitalRecovery()}
+                  className="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-semibold text-sm cursor-pointer"
+                >
+                  Continue Playing
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Wrecked Repair Overlay */}
@@ -893,14 +1245,23 @@ export default function App() {
                 <p className="text-xs text-slate-300 mt-2">
                   Hull integrity reached 0%. Repair to return to Midtown Boulevard.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.repairAndResetVehicle()}
-                  className="mt-4 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-semibold text-sm hover:bg-sky-400 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Repair Vehicle</span>
-                </button>
+                <div className="space-y-2 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.callTowTruck()}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-semibold text-sm hover:bg-amber-300 transition-colors cursor-pointer"
+                  >
+                    Call Tow Truck &amp; Repair (₹400–₹1,500)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.repairAndResetVehicle()}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-semibold text-sm hover:bg-sky-400 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Reset to Midtown Blvd</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -935,6 +1296,9 @@ export default function App() {
           onSetAutoCycle={(e) => engineRef.current?.setAutoCycleTime(e)}
           onSetTouchControls={(e) => engineRef.current?.setShowTouchControls(e)}
           onSetCameraDistance={(d) => engineRef.current?.setCameraDistance(d)}
+          onSetMusicEnabled={(e) => engineRef.current?.setMusicEnabled(e)}
+          onSetMusicVolume={(v) => engineRef.current?.setMusicVolume(v)}
+          onSetSteeringStyle={(s) => engineRef.current?.setSteeringStyle(s)}
           onRepairReset={() => engineRef.current?.repairAndResetVehicle()}
           onResetProgress={() => engineRef.current?.resetProgress()}
         />
@@ -967,6 +1331,15 @@ export default function App() {
           onOrderRestaurantFood={(rid, did) => engineRef.current?.orderRestaurantFood(rid, did)}
           onInviteFriend={(cid) => engineRef.current?.inviteFriendFromPhone(cid)}
           onPayFines={() => engineRef.current?.payFinesNow()}
+          onStartJob={(jid) => engineRef.current?.startJob(jid)}
+          onCancelJob={() => engineRef.current?.cancelJob()}
+          onSetCompanion={(cid) => engineRef.current?.setActiveCompanion(cid)}
+          onGiveCompanionGift={(iid) => engineRef.current?.giveCompanionGift(iid)}
+          onInviteCompanionDate={(v) => engineRef.current?.inviteCompanionDate(v)}
+          onBuyCatalogItem={(iid) => engineRef.current?.buyShopCatalogItem(iid)}
+          onCallTowTruck={() => engineRef.current?.callTowTruck()}
+          onRepairFlatTire={() => engineRef.current?.repairFlatTire()}
+          onDeliverEmergencyFuel={() => engineRef.current?.deliverEmergencyFuel()}
         />
       )}
     </div>

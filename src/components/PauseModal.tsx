@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { Play, RotateCcw, Wrench } from 'lucide-react';
+import { Music, Play, RotateCcw, Wrench } from 'lucide-react';
+import { formatInr } from '../game/lifeSimData';
 import { MISSION_ORDER, MISSIONS } from '../game/missions';
+import { MUSIC_SLOTS } from '../game/music';
 import {
   GraphicsQuality,
   HudSnapshot,
   MissionId,
+  SteeringStyle,
   WeatherMode,
 } from '../game/types';
 
@@ -23,6 +26,9 @@ interface PauseModalProps {
   onSetAutoCycle: (enabled: boolean) => void;
   onSetTouchControls: (enabled: boolean) => void;
   onSetCameraDistance: (dist: number) => void;
+  onSetMusicEnabled: (enabled: boolean) => void;
+  onSetMusicVolume: (vol: number) => void;
+  onSetSteeringStyle: (style: SteeringStyle) => void;
   onRepairReset: () => void;
   onResetProgress: () => void;
 }
@@ -44,10 +50,11 @@ export function PauseModal({
   onSetShadowsEnabled,
   onSetEffectsEnabled,
   onSetWeather,
-  onSetTime,
-  onSetAutoCycle,
   onSetTouchControls,
   onSetCameraDistance,
+  onSetMusicEnabled,
+  onSetMusicVolume,
+  onSetSteeringStyle,
   onRepairReset,
   onResetProgress,
 }: PauseModalProps) {
@@ -73,9 +80,11 @@ export function PauseModal({
               AMPERE · Paused
             </h2>
             <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
-              {hud.credits} CR · Fuel {Math.round(hud.fuelL)}L · {hud.discoveredCount}/{hud.totalLandmarks} Landmarks ·{' '}
-              {hud.friendsCount} Friends · {hud.language === 'ta' ? 'தமிழ்' : 'EN'}
-              {hud.police.totalFines > 0 ? ` · Fine ${hud.police.totalFines} CR` : ''}
+              {formatInr(hud.credits)} · Fuel {Math.round(hud.fuelL)}L · {hud.jobsCompleted} Jobs ·{' '}
+              {hud.discoveredCount}/{hud.totalLandmarks} Landmarks ·{' '}
+              {hud.activeCompanionName ? `${hud.activeCompanionName} · ` : ''}
+              {hud.language === 'ta' ? 'தமிழ்' : 'EN'}
+              {hud.police.totalFines > 0 ? ` · Fine ${formatInr(hud.police.totalFines)}` : ''}
             </p>
           </div>
 
@@ -149,7 +158,7 @@ export function PauseModal({
                   <div className="text-right shrink-0">
                     {m.rewardCredits > 0 ? (
                       <div className="font-display text-xs font-semibold text-amber-300 tabular-nums">
-                        +{m.rewardCredits} CR
+                        +{formatInr(m.rewardCredits)}
                       </div>
                     ) : (
                       <div className="text-xs text-slate-400">Open</div>
@@ -304,34 +313,86 @@ export function PauseModal({
               />
             </div>
 
-            {/* Time of Day */}
-            <div>
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="font-medium text-slate-200">
-                  Time of Day ·{' '}
-                  <span className="font-display tabular-nums text-sky-300">
-                    {timeHour}:{timeMin}
-                  </span>
-                </span>
-                <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={hud.autoCycleTime}
-                    onChange={(e) => onSetAutoCycle(e.target.checked)}
-                    className="accent-sky-400"
-                  />
-                  <span>Auto cycle</span>
-                </label>
+            {/* Natural Locked Day/Night Cycle (read-only) */}
+            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl border border-white/10 bg-white/[0.03] text-xs">
+              <div>
+                <div className="font-medium text-slate-200">Natural Day/Night Cycle (Locked)</div>
+                <div className="text-[11px] text-slate-400">
+                  Progresses continuously: Dawn → Midday → Golden Hour → Night
+                </div>
               </div>
-              <input
-                type="range"
-                min={0}
-                max={23.9}
-                step={0.1}
-                value={hud.timeOfDay}
-                onChange={(e) => onSetTime(parseFloat(e.target.value))}
-                className="sky-slider w-full"
-              />
+              <span className="font-display text-sm font-semibold tabular-nums text-amber-300">
+                {timeHour}:{timeMin}
+              </span>
+            </div>
+
+            {/* Music & Custom /assets/audio/ Slots */}
+            <div className="p-3 rounded-xl border border-white/10 bg-white/[0.02] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                  <Music className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Context-Aware BGM</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSetMusicEnabled(!hud.musicEnabled)}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    hud.musicEnabled
+                      ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+                      : 'border-white/15 text-slate-400 hover:bg-white/5'
+                  }`}
+                >
+                  {hud.musicEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+              <div>
+                <div className="flex items-center justify-between text-[11px] mb-1">
+                  <span className="text-slate-300">Music Volume</span>
+                  <span className="font-display tabular-nums text-sky-300">
+                    {Math.round(hud.musicVolume * 100)}% ·{' '}
+                    {hud.activeMusicSource === 'mp3' ? 'Custom MP3' : 'Procedural Synth'}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={hud.musicVolume}
+                  onChange={(e) => onSetMusicVolume(parseFloat(e.target.value))}
+                  className="sky-slider w-full"
+                />
+              </div>
+              <div className="text-[10px] text-slate-400 leading-relaxed">
+                Optional custom MP3 tracks in <code className="text-slate-200">/public/assets/audio/</code>:{' '}
+                {MUSIC_SLOTS.map((s) => s.filename).join(', ')}. Procedural Web Audio BGM plays
+                automatically when custom files are absent.
+              </div>
+            </div>
+
+            {/* Steering Style Selector */}
+            <div>
+              <div className="text-xs font-medium text-slate-200 mb-1.5">Touch Steering Style</div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  ['joystick', 'Joystick'],
+                  ['wheel', 'Steering Wheel'],
+                  ['arrows', 'L / R Arrows'],
+                ] as Array<[SteeringStyle, string]>).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => onSetSteeringStyle(val)}
+                    className={`py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                      hud.steeringStyle === val
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+                        : 'border-white/10 text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Touch Controls Toggle */}
@@ -339,7 +400,7 @@ export function PauseModal({
               <div>
                 <div className="text-xs font-medium text-slate-200">On-Screen Touch Controls</div>
                 <div className="text-[11px] text-slate-400">
-                  Steering joystick, DRIVE, REV, BRAKE, LIFT & BOOST buttons
+                  Steering, HORN, DRIVE, REV, BRAKE, LIFT &amp; BOOST buttons
                 </div>
               </div>
               <button
