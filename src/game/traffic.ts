@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { CityWorld, ROAD_COORDS } from './city';
-import { detectGlbRole, GLB_MANIFEST, loadGlbModel, normalizeGlbClone } from './glbLoader';
+import {
+  detectGlbRole,
+  getGlbForwardYawOffset,
+  GLB_MANIFEST,
+  loadGlbModel,
+  normalizeGlbClone,
+} from './glbLoader';
 import { createTrafficCar } from './vehicle';
 
 type TrafficRole =
@@ -594,92 +600,104 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
   // Progressively upgrade procedural meshes with real .glb vehicle models from jsDelivr CDN.
   // Procedural auto-rickshaw & motorcycle remain untouched (no matching .glb in repo).
   let disposed = false;
-  const roleFileMap: Partial<Record<TrafficRole, string>> = {
-    police: GLB_MANIFEST.police,
-    ambulance: GLB_MANIFEST.ambulance,
-    bus: GLB_MANIFEST.bus,
-    truck: GLB_MANIFEST.truck,
-    delivery: GLB_MANIFEST.delivery,
-    scooter: GLB_MANIFEST.scooter,
-    sedan: GLB_MANIFEST.sedan,
-    hatchback: GLB_MANIFEST.hatchback,
-    suv: GLB_MANIFEST.suv,
-    van: GLB_MANIFEST.van,
+  const roleFileVariants: Partial<Record<TrafficRole, readonly string[]>> = {
+    police: [GLB_MANIFEST.police],
+    ambulance: [GLB_MANIFEST.ambulance],
+    bus: [GLB_MANIFEST.bus],
+    truck: [GLB_MANIFEST.truck, GLB_MANIFEST.fireTruck, GLB_MANIFEST.garbageTruck],
+    delivery: [GLB_MANIFEST.delivery],
+    scooter: [GLB_MANIFEST.scooter],
+    sedan: [GLB_MANIFEST.sedan, GLB_MANIFEST.raceCar],
+    hatchback: [GLB_MANIFEST.hatchback],
+    suv: [GLB_MANIFEST.suv, GLB_MANIFEST.suvLuxury],
+    van: [GLB_MANIFEST.van],
   };
 
-  (Object.entries(roleFileMap) as Array<[TrafficRole, string]>).forEach(([role, filename]) => {
+  (Object.entries(roleFileVariants) as Array<[TrafficRole, readonly string[]]>).forEach(
+    ([role, files]) => {
+      let roleIdx = 0;
+      const roleCars = cars.filter((c) => c.role === role);
+      roleCars.forEach((car) => {
+        const filename = files[roleIdx++ % files.length];
+        void loadGlbModel(filename).then((src) => {
+          if (disposed || !src) return;
+          const { targetLengthM } = detectGlbRole(filename);
+          const yawOffsetRad = getGlbForwardYawOffset(filename);
+
+          // Hide placeholder meshes while keeping roof beacon lightbars, bus route board & shadows
+          car.mesh.children.forEach((child) => {
+            const m = child as THREE.Mesh;
+            const isRoofBeacon =
+              (m.material === policeRedMat || m.material === policeBlueMat) &&
+              child.position.y > 1.5 &&
+              child.position.z < 1.0;
+            if (isRoofBeacon || m.material === busBoardMat) {
+              return;
+            }
+            if (m.geometry && m.geometry.type === 'PlaneGeometry' && m.rotation.x < -1) {
+              return; // Keep contact shadow disc
+            }
+            child.visible = false;
+          });
+
+          const { group: glbModel, size } = normalizeGlbClone(src, {
+            targetLengthM,
+            yawOffsetRad,
+            castShadow: true,
+            receiveShadow: true,
+            tintHex: car.colorHex,
+          });
+          car.mesh.add(glbModel);
+
+          // Snap preserved beacons/route board snugly onto the loaded GLB roof height
+          if (role === 'police' || role === 'ambulance') {
+            const roofY = Math.max(1.4, size.y + 0.08);
+            car.mesh.children.forEach((child) => {
+              const m = child as THREE.Mesh;
+              if (
+                (m.material === policeRedMat || m.material === policeBlueMat) &&
+                child.visible &&
+                m.geometry.type === 'BoxGeometry'
+              ) {
+                child.position.y = roofY;
+              }
+            });
+          } else if (role === 'bus') {
+            car.mesh.children.forEach((child) => {
+              const m = child as THREE.Mesh;
+              if (m.material === busBoardMat) {
+                child.position.set(0, Math.max(2.1, size.y * 0.86), -size.z / 2 - 0.08);
+              }
+            });
+          }
+        });
+      });
+    }
+  );
+
+  // Replace ambient sky cruisers with real helicopters, airliner & blimp from GitHub
+  const skyFiles: readonly string[] = [
+    GLB_MANIFEST.helicopter,
+    GLB_MANIFEST.helicopter,
+    GLB_MANIFEST.airliner,
+    GLB_MANIFEST.blimp,
+  ];
+  skyCruisers.forEach((sc, idx) => {
+    const filename = skyFiles[idx % skyFiles.length];
     void loadGlbModel(filename).then((src) => {
       if (disposed || !src) return;
       const { targetLengthM } = detectGlbRole(filename);
-      cars.forEach((car) => {
-        if (car.role !== role) return;
-
-        // Hide placeholder meshes while keeping roof beacon lightbars, bus route board & shadows
-        car.mesh.children.forEach((child) => {
-          const m = child as THREE.Mesh;
-          const isRoofBeacon =
-            (m.material === policeRedMat || m.material === policeBlueMat) &&
-            child.position.y > 1.5 &&
-            child.position.z < 1.0;
-          if (isRoofBeacon || m.material === busBoardMat) {
-            return;
-          }
-          if (m.geometry && m.geometry.type === 'PlaneGeometry' && m.rotation.x < -1) {
-            return; // Keep contact shadow disc
-          }
-          child.visible = false;
-        });
-
-        const { group: glbModel, size } = normalizeGlbClone(src, {
-          targetLengthM,
-          yawOffsetRad: Math.PI,
-          castShadow: true,
-          receiveShadow: true,
-          tintHex: car.colorHex,
-        });
-        car.mesh.add(glbModel);
-
-        // Snap preserved beacons/route board snugly onto the loaded GLB roof height
-        if (role === 'police' || role === 'ambulance') {
-          const roofY = Math.max(1.4, size.y + 0.08);
-          car.mesh.children.forEach((child) => {
-            const m = child as THREE.Mesh;
-            if (
-              (m.material === policeRedMat || m.material === policeBlueMat) &&
-              child.visible &&
-              m.geometry.type === 'BoxGeometry'
-            ) {
-              child.position.y = roofY;
-            }
-          });
-        } else if (role === 'bus') {
-          car.mesh.children.forEach((child) => {
-            const m = child as THREE.Mesh;
-            if (m.material === busBoardMat) {
-              child.position.set(0, Math.max(2.1, size.y * 0.86), -size.z / 2 - 0.08);
-            }
-          });
-        }
-      });
-    });
-  });
-
-  // Replace ambient sky cruisers with aircraft-helicopter.glb
-  void loadGlbModel(GLB_MANIFEST.helicopter).then((src) => {
-    if (disposed || !src) return;
-    const { targetLengthM } = detectGlbRole(GLB_MANIFEST.helicopter);
-    skyCruisers.forEach((sc) => {
       sc.mesh.children.forEach((c) => {
         c.visible = false;
       });
-      const { group: heli } = normalizeGlbClone(src, {
+      const { group: aircraft } = normalizeGlbClone(src, {
         targetLengthM,
-        yawOffsetRad: Math.PI,
+        yawOffsetRad: getGlbForwardYawOffset(filename),
         alignBottomToZero: false,
         castShadow: false,
         receiveShadow: false,
       });
-      sc.mesh.add(heli);
+      sc.mesh.add(aircraft);
     });
   });
 

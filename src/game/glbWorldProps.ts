@@ -196,6 +196,12 @@ export function createGlbWorldProps(
     ]);
     if (disposed) return;
 
+    // Hide the boxy placeholder EMU train once real train GLB models arrive
+    const placeholderEmu = scene.getObjectByName('placeholder_emu_train');
+    if (placeholderEmu && (cityTrainSrc || locoSrc)) {
+      placeholderEmu.visible = false;
+    }
+
     if (cityTrainSrc) {
       const { targetLengthM } = detectGlbRole(GLB_MANIFEST.trainCity);
       // Link 2 electric city train cars end-to-end running east-west along X axis
@@ -220,6 +226,105 @@ export function createGlbWorldProps(
         receiveShadow: true,
       });
       parkedLocoPivot.add(loco);
+    }
+  })();
+
+  // Replace parked boxy 108 Ambulance & cars at Road Incident (-240, 22),
+  // park an ambulance at Apollo Care Hospital (-278, 60),
+  // and park real excavator & cement mixer at Construction Zone (60, -180).
+  void (async () => {
+    const [ambSrc, sedanSrc, suvSrc, excSrc, mixSrc] = await Promise.all([
+      loadGlbModel(GLB_MANIFEST.ambulance),
+      loadGlbModel(GLB_MANIFEST.sedan),
+      loadGlbModel(GLB_MANIFEST.suv),
+      loadGlbModel(GLB_MANIFEST.excavator),
+      loadGlbModel(GLB_MANIFEST.cementMixer),
+    ]);
+    if (disposed) return;
+
+    if (ambSrc) {
+      const incAmb = scene.getObjectByName('placeholder_accident_amb');
+      if (incAmb) {
+        const body = incAmb.getObjectByName('placeholder_amb_body');
+        const stripe = incAmb.getObjectByName('placeholder_amb_stripe');
+        if (body) body.visible = false;
+        if (stripe) stripe.visible = false;
+        const { group: glbAmb, size: ambSize } = normalizeGlbClone(ambSrc, {
+          targetLengthM: 5.4,
+          yawOffsetRad: Math.PI,
+          castShadow: !isSoftwareGl,
+          receiveShadow: true,
+        });
+        incAmb.add(glbAmb);
+        // Snap existing flashing beacons cleanly onto the real GLB ambulance roof
+        const beaconY = Math.max(1.8, ambSize.y + 0.12);
+        incAmb.children.forEach((c) => {
+          if (c !== glbAmb && c.name === '' && c.position.y > 2.0) {
+            c.position.y = beaconY;
+          }
+        });
+      }
+      // Parked 108 Ambulance ready at Apollo Care Hospital bay (-278, 60)
+      const { group: hospAmb } = normalizeGlbClone(ambSrc, {
+        targetLengthM: 5.4,
+        yawOffsetRad: Math.PI / 2,
+        castShadow: !isSoftwareGl,
+        receiveShadow: true,
+      });
+      hospAmb.position.set(-264, 0.08, 68);
+      group.add(hospAmb);
+    }
+
+    if (sedanSrc) {
+      const carA = scene.getObjectByName('placeholder_accident_car_a');
+      if (carA) {
+        carA.visible = false;
+        const { group: glbA } = normalizeGlbClone(sedanSrc, {
+          targetLengthM: 4.3,
+          yawOffsetRad: Math.PI - 0.35,
+          castShadow: !isSoftwareGl,
+          receiveShadow: true,
+        });
+        glbA.position.set(-240 + 5.8, 0.08, 22 + 4.6);
+        group.add(glbA);
+      }
+    }
+
+    if (suvSrc) {
+      const carB = scene.getObjectByName('placeholder_accident_car_b');
+      if (carB) {
+        carB.visible = false;
+        const { group: glbB } = normalizeGlbClone(suvSrc, {
+          targetLengthM: 4.65,
+          yawOffsetRad: Math.PI + 0.42,
+          castShadow: !isSoftwareGl,
+          receiveShadow: true,
+        });
+        glbB.position.set(-240 + 7.4, 0.08, 22 + 7.6);
+        group.add(glbB);
+      }
+    }
+
+    if (excSrc) {
+      const { group: exc } = normalizeGlbClone(excSrc, {
+        targetLengthM: 7.2,
+        yawOffsetRad: 0.75,
+        castShadow: !isSoftwareGl,
+        receiveShadow: true,
+      });
+      exc.position.set(76, 0.08, -162);
+      group.add(exc);
+    }
+
+    if (mixSrc) {
+      const { group: mix } = normalizeGlbClone(mixSrc, {
+        targetLengthM: 7.4,
+        yawOffsetRad: -0.9,
+        castShadow: !isSoftwareGl,
+        receiveShadow: true,
+      });
+      mix.position.set(52, 0.08, -158);
+      group.add(mix);
     }
   })();
 
@@ -345,6 +450,26 @@ export function createGlbWorldProps(
         ampRoll: 0.09,
         phase: ph,
       });
+    }
+
+    // Replace the 5 boxy Rameswaram Island fishing boat hulls with real GLB boats
+    for (let b = 0; b < 5; b++) {
+      const placeholder = scene.getObjectByName(`placeholder_rameswaram_boat_${b}`);
+      const isSail = b === 3 && Boolean(sailSrc);
+      const boatSrc = isSail ? sailSrc : fishSrc;
+      const boatFile = isSail ? GLB_MANIFEST.sailboat : GLB_MANIFEST.boatFishing;
+      if (placeholder && boatSrc) {
+        placeholder.visible = false;
+        addBoat(boatSrc, boatFile, {
+          x: placeholder.position.x,
+          z: placeholder.position.z,
+          y: -0.1,
+          yaw: placeholder.rotation.y,
+          ampY: 0.13,
+          ampRoll: 0.05,
+          phase: b * 1.15,
+        });
+      }
     }
   })();
 

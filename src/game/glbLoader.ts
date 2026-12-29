@@ -22,11 +22,19 @@ export const GLB_MANIFEST = {
   sedan: 'car-sedan-sports.glb',
   hatchback: 'car-hatchback-sports.glb',
   suv: 'car-suv.glb',
+  suvLuxury: 'car-suv-luxury.glb',
+  raceCar: 'car-racing-car.glb',
   van: 'car-van.glb',
   delivery: 'workshop-van.glb',
   truck: 'car-truck.glb',
+  fireTruck: 'car-fire-truck.glb',
+  garbageTruck: 'car-garbage-truck.glb',
   scooter: 'rides-scooter.glb',
   helicopter: 'aircraft-helicopter.glb',
+  airliner: 'aircraft-airliner.glb',
+  blimp: 'aircraft-blimp.glb',
+  excavator: 'construction-excavator.glb',
+  cementMixer: 'construction-cement-mixer.glb',
   trainCity: 'train-train-electric-city.glb',
   trainLoco: 'train-train-locomotive-passenger.glb',
   ferry: 'mistwake-ferry-passenger-ferry.glb',
@@ -50,16 +58,34 @@ export type GlbRole =
   | 'train'
   | 'boat'
   | 'aircraft'
+  | 'construction'
   | 'prop';
+
+/**
+ * Returns the exact yaw offset (in radians) needed after auto-aligning a model's
+ * longest horizontal axis to Z, so the vehicle faces -Z (AMPERE's forward axis).
+ * Measured directly from GLB binary vertex coordinates/taillight markers:
+ *  - workshop-van.glb: oriented along X (+X front -> autoRotate PI/2 maps +X to -Z, so offset 0)
+ *  - all other car/bus/train/aircraft/scooter GLBs: +Z front -> offset Math.PI
+ */
+export function getGlbForwardYawOffset(filename: string): number {
+  const n = filename.toLowerCase();
+  if (n === 'workshop-van.glb') return 0;
+  return Math.PI;
+}
 
 export function detectGlbRole(filename: string): { role: GlbRole; targetLengthM: number } {
   const n = filename.toLowerCase();
   if (n.includes('ambulance')) return { role: 'ambulance', targetLengthM: 5.4 };
   if (n.includes('police')) return { role: 'police', targetLengthM: 4.5 };
   if (n.includes('school-bus') || n.includes('bus')) return { role: 'bus', targetLengthM: 9.8 };
-  if (n.includes('fire-truck') || n.includes('garbage-truck') || n.includes('truck'))
-    return { role: 'truck', targetLengthM: 7.1 };
+  if (n.includes('fire-truck')) return { role: 'truck', targetLengthM: 7.4 };
+  if (n.includes('garbage-truck')) return { role: 'truck', targetLengthM: 7.6 };
+  if (n.includes('truck')) return { role: 'truck', targetLengthM: 7.1 };
+  if (n.includes('excavator')) return { role: 'construction', targetLengthM: 7.2 };
+  if (n.includes('cement-mixer')) return { role: 'construction', targetLengthM: 7.4 };
   if (n.includes('van')) return { role: 'van', targetLengthM: 4.9 };
+  if (n.includes('suv-luxury')) return { role: 'suv', targetLengthM: 4.9 };
   if (n.includes('suv')) return { role: 'suv', targetLengthM: 4.65 };
   if (n.includes('hover-car')) return { role: 'player', targetLengthM: 4.85 };
   if (n.includes('scooter')) return { role: 'scooter', targetLengthM: 1.9 };
@@ -71,8 +97,11 @@ export function detectGlbRole(filename: string): { role: GlbRole; targetLengthM:
   if (n.includes('boat') || n.includes('ship') || n.includes('canoe'))
     return { role: 'boat', targetLengthM: 6.6 };
   if (n.includes('buoy')) return { role: 'prop', targetLengthM: 1.6 };
+  if (n.includes('airliner')) return { role: 'aircraft', targetLengthM: 22.0 };
+  if (n.includes('blimp')) return { role: 'aircraft', targetLengthM: 18.0 };
   if (n.includes('helicopter') || n.includes('aircraft') || n.includes('drone'))
     return { role: 'aircraft', targetLengthM: 8.2 };
+  if (n.includes('racing-car')) return { role: 'car', targetLengthM: 4.45 };
   if (n.includes('car') || n.includes('sedan') || n.includes('hatchback'))
     return { role: 'car', targetLengthM: 4.3 };
   return { role: 'prop', targetLengthM: 4.0 };
@@ -253,17 +282,19 @@ export function normalizeGlbClone(
     mesh.castShadow = castShadow;
     mesh.receiveShadow = receiveShadow;
 
+    const hasVertexColors = Boolean(mesh.geometry?.attributes?.color);
     const processMat = (mat: THREE.Material): THREE.Material => {
       const m = mat as THREE.MeshStandardMaterial;
       if (!m || !('color' in m)) return mat;
 
-      // Clone only when tinting so untinted traffic models share GPU material state
-      const out = tintColor ? m.clone() : m;
+      // Clone only when tinting non-vertex-colored meshes so shared materials stay fast
+      const applyTint = Boolean(tintColor && !hasVertexColors);
+      const out = applyTint ? m.clone() : m;
       if ('envMapIntensity' in out && typeof out.envMapIntensity === 'number') {
         out.envMapIntensity = Math.max(out.envMapIntensity, envMapIntensity);
       }
 
-      if (tintColor) {
+      if (applyTint && tintColor) {
         const matName = (out.name || '').toLowerCase();
         const isGlass =
           out.transparent || matName.includes('glass') || matName.includes('window');

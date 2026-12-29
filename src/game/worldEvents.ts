@@ -686,7 +686,9 @@ export function buildWorldEvents(
     rail.position.set(railX, 0.55, trackZ + rz);
     group.add(rail);
   }
-  // Painted Blue & Cream EMU Suburban Train (3 coaches!)
+  // Painted Blue & Cream EMU Suburban Train (3 coaches!) — tagged so GLB train swaps it cleanly
+  const placeholderEmu = new THREE.Group();
+  placeholderEmu.name = 'placeholder_emu_train';
   for (let c = 0; c < 3; c++) {
     const tx = railX - 38 + c * 32;
     const coach = new THREE.Mesh(new THREE.BoxGeometry(28, 4.2, 3.6), emuBlueMat);
@@ -695,8 +697,9 @@ export function buildWorldEvents(
     band.position.set(tx, 2.85, trackZ - 1.6);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(28, 0.45, 3.8), steelMat);
     roof.position.set(tx, 4.95, trackZ - 1.6);
-    group.add(coach, band, roof);
+    placeholderEmu.add(coach, band, roof);
   }
+  group.add(placeholderEmu);
   addVideoScreen('rail_screen', 'AMPERE Railway Station', railX + 34, 5.8, railZ - 8, 9.6, 5.4, Math.PI, 3);
   addPoster(railX - 18, 3.4, railZ - 9.25, 3.8, 5.0, Math.PI, 6);
   addPoster(railX + 18, 3.4, railZ - 9.25, 3.8, 5.0, Math.PI, 2);
@@ -724,11 +727,14 @@ export function buildWorldEvents(
 
   // Parked 108 Ambulance with flashing red/blue beacon
   const amb = new THREE.Group();
+  amb.name = 'placeholder_accident_amb';
   amb.position.set(5.8, 0, -2.8);
   amb.rotation.y = 0.22;
   const ambBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.4, 5.4), whiteMat);
+  ambBody.name = 'placeholder_amb_body';
   ambBody.position.y = 1.45;
   const ambStripe = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.42, 5.45), redCrossMat);
+  ambStripe.name = 'placeholder_amb_stripe';
   ambStripe.position.y = 1.3;
   const ambLightR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.35), redCrossMat);
   ambLightR.position.set(-0.35, 2.8, -1.6);
@@ -739,9 +745,11 @@ export function buildWorldEvents(
 
   // Two lightly parked fender-bent sedans (non-graphic) + cones
   const carA = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.3, 4.1), regMat(new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.4 })));
+  carA.name = 'placeholder_accident_car_a';
   carA.position.set(5.8, 0.72, 4.6);
   carA.rotation.y = -0.35;
   const carB = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.3, 4.1), regMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4 })));
+  carB.name = 'placeholder_accident_car_b';
   carB.position.set(7.4, 0.72, 7.6);
   carB.rotation.y = 0.42;
   accGroup.add(carA, carB);

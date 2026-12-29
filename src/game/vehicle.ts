@@ -797,12 +797,17 @@ export function createPlayerVehicle(
       mesh.castShadow = !isSoftwareGl;
       mesh.receiveShadow = true;
 
+      const hasVertexColors = Boolean(mesh.geometry?.attributes?.color);
       const cloneForTint = (mat: THREE.Material): THREE.Material => {
         const m = mat as THREE.MeshStandardMaterial;
         if (!m || !('color' in m)) return mat;
         const cloned = m.clone();
         if (typeof cloned.envMapIntensity === 'number') {
           cloned.envMapIntensity = Math.max(cloned.envMapIntensity, 1.45);
+        }
+        // Preserve authentic baked vertex colors (tires, glass, lights, vents) intact!
+        if (hasVertexColors) {
+          return cloned;
         }
         const n = (cloned.name || '').toLowerCase();
         const isGlass = cloned.transparent || n.includes('glass') || n.includes('window');

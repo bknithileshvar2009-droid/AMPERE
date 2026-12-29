@@ -905,6 +905,7 @@ export function buildIndiaWorld(
   }
   for (let b = 0; b < 5; b++) {
     const boat = new THREE.Group();
+    boat.name = `placeholder_rameswaram_boat_${b}`;
     boat.position.set(596 + b * 24, 0.35, 155);
     boat.rotation.y = 0.25 + (b % 2) * 0.4;
     const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 6.6), b % 2 === 0 ? tealTrimMat : maroonTrimMat);
