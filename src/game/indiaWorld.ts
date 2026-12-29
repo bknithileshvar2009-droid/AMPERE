@@ -995,26 +995,45 @@ export function buildIndiaWorld(
     group.add(peak);
   }
 
-  // Smooth driveable Ghat pilgrimage ramp climbing west along z=0 (x=-390..-490, rising 0.1 -> 23.2m)
-  const ghatStartX = -390;
-  const ghatEndX = -490;
-  const ghatH = 23.1;
-  const ghatSegs = 12;
-  for (let i = 0; i < ghatSegs; i++) {
-    const t0 = i / ghatSegs;
-    const t1 = (i + 1) / ghatSegs;
-    const x0 = ghatStartX + t0 * (ghatEndX - ghatStartX);
-    const x1 = ghatStartX + t1 * (ghatEndX - ghatStartX);
-    const y0 = 0.12 + t0 * ghatH;
-    const y1 = 0.12 + t1 * ghatH;
+  // Motorable AMPERE asphalt ends cleanly at Pamba Base (x=-390..-414), then transitions to a carved stone pilgrimage path (-414..-492)
+  const pambaAsphalt = new THREE.Mesh(new THREE.BoxGeometry(25, 0.9, 18), roadMat);
+  pambaAsphalt.position.set(-402, -0.33, 0);
+  pambaAsphalt.receiveShadow = true;
+  group.add(pambaAsphalt);
+
+  const trailStartX = -414;
+  const trailEndX = -492;
+  const trailSegs = 28;
+  for (let i = 0; i < trailSegs; i++) {
+    const t0 = i / trailSegs;
+    const t1 = (i + 1) / trailSegs;
+    const x0 = trailStartX + t0 * (trailEndX - trailStartX);
+    const x1 = trailStartX + t1 * (trailEndX - trailStartX);
+    const y0 = 0.15 + t0 * 23.0;
+    const y1 = 0.15 + t1 * 23.0;
     const dx = x1 - x0;
     const dy = y1 - y0;
     const len = Math.hypot(dx, dy);
-    const ramp = new THREE.Mesh(new THREE.BoxGeometry(len + 0.4, 0.9, 18), roadMat);
-    ramp.position.set((x0 + x1) / 2, (y0 + y1) / 2 - 0.45, 0);
-    ramp.rotation.z = Math.atan2(dy, dx);
-    ramp.receiveShadow = true;
-    group.add(ramp);
+
+    // Carved granite stepped pilgrimage path (narrower walking trail, not an asphalt highway)
+    const stoneStep = new THREE.Mesh(new THREE.BoxGeometry(len + 0.35, 0.9, 8.8), graniteMat);
+    stoneStep.position.set((x0 + x1) / 2, (y0 + y1) / 2 - 0.45, 0);
+    stoneStep.rotation.z = Math.atan2(dy, dx);
+    stoneStep.receiveShadow = true;
+    group.add(stoneStep);
+
+    // Steel pilgrimage handrails flanking both sides of the steep forest trail
+    for (const rz of [-4.3, 4.3]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len + 0.2, 0.12, 0.14), darkSteelMat);
+      rail.position.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.95, rz);
+      rail.rotation.z = Math.atan2(dy, dx);
+      group.add(rail);
+      if (i % 2 === 0) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.05, 6), darkSteelMat);
+        post.position.set(x0, y0 + 0.5, rz);
+        group.add(post);
+      }
+    }
   }
 
   // Sabarimala Kerala Temple Sanctuary at hilltop plateau (-570, 23.1, 0)
@@ -1026,15 +1045,24 @@ export function buildIndiaWorld(
   sabaCourt.position.y = -0.35;
   sabaGroup.add(sabaCourt);
 
-  // Detailed golden-gabled Kerala Srikovil & iron queue built by temples.ts at (-576, 23.15, 0)
+  // Detailed golden-gabled Kerala Srikovil & Chuttambalam built by temples.ts at (-576, 23.15, 0)
 
-  // Pathinettam Padi (18 gleaming golden sacred steps facing east!)
+  // Pathinettam Padi (18 gleaming golden sacred steps facing east + flanking brass guard rails!)
   for (let s = 0; s < 18; s++) {
     const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.34, 8.2), goldMat);
     step.position.set(16 - s * 0.72, 0.17 + s * 0.28, 0);
     sabaGroup.add(step);
   }
-  addSignboard(sabaGroup, 'SABARIMALA', 'Kerala Forest Hill Sanctuary', '#12291c', '#fef08a', '#eab308', 24, 9, 0, 20, 4.4, Math.PI / 2);
+  for (const rz of [-4.25, 4.25]) {
+    const padiRail = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.22, 0.24), goldMat);
+    padiRail.position.set(9.8, 3.65, rz);
+    padiRail.rotation.z = -Math.atan2(17 * 0.28, 17 * 0.72);
+    const padiWall = new THREE.Mesh(new THREE.BoxGeometry(13.6, 1.4, 0.35), graniteMat);
+    padiWall.position.set(9.8, 2.35, rz);
+    padiWall.rotation.z = -Math.atan2(17 * 0.28, 17 * 0.72);
+    sabaGroup.add(padiRail, padiWall);
+  }
+  addSignboard(sabaGroup, 'SABARIMALA', 'Sree Dharma Sastha Sannidhanam', '#12291c', '#fef08a', '#eab308', 24, 9, 0, 20, 4.4, Math.PI / 2);
 
   // Kerala Hill Helicopter / Flying Car Landing Terrace
   const sabaPad = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 0.4, 24), registerMat(new THREE.MeshStandardMaterial({ map: textures.helipadMap, roughness: 0.7 })));
@@ -1120,10 +1148,13 @@ export function buildIndiaWorld(
       return 0.16;
     }
 
-    // Sabarimala Ghat & Neelimala pilgrimage climb (x = -490..-390, z = -18..18)
-    if (x <= ghatStartX && x >= ghatEndX && Math.abs(z) <= 18) {
-      const t = (ghatStartX - x) / (ghatStartX - ghatEndX);
-      return 0.12 + t * ghatH;
+    // Pamba flat turnaround & Sabarimala Neelimala stone pilgrimage climb (x = -492..-390, z = -18..18)
+    if (x <= -390 && x > -414 && Math.abs(z) <= 18) {
+      return 0.15;
+    }
+    if (x <= -414 && x >= -492 && Math.abs(z) <= 18) {
+      const t = (-414 - x) / (-414 - -492);
+      return 0.15 + t * 23.0;
     }
 
     // Sabarimala hilltop plateau

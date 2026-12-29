@@ -642,7 +642,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Sabarimala Pilgrimage Route Progress & Devotional Visit Mode */}
+            {/* Sabarimala Pilgrimage Route Progress, Devotional Visit Mode & Contextual Facilities */}
             {hud.pilgrimageStage && (
               <div
                 className="pointer-events-auto mx-auto mt-1 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-400/50 px-3 py-1.5 text-xs text-amber-100 shadow-lg"
@@ -661,6 +661,31 @@ export default function App() {
                 >
                   {hud.devotionalMode ? 'Devotional Mode: ON' : 'Devotional Visit Mode'}
                 </button>
+                {hud.nearPilgrimFacility &&
+                  (hud.nearPilgrimFacility.kind === 'water' ||
+                    hud.nearPilgrimFacility.kind === 'annadanam' ||
+                    hud.nearPilgrimFacility.kind === 'prasadam') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        engineRef.current?.usePilgrimageFacility(
+                          hud.nearPilgrimFacility!.kind as 'water' | 'annadanam' | 'prasadam'
+                        )
+                      }
+                      className="rounded-lg px-2.5 py-0.5 text-[10px] font-bold border border-emerald-400/60 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/40 cursor-pointer transition-colors"
+                    >
+                      {hud.nearPilgrimFacility.label}
+                    </button>
+                  )}
+                {hud.nearPilgrimFacility?.kind === 'bus_city' && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.rideKsrtcBus('city')}
+                    className="rounded-lg px-2.5 py-0.5 text-[10px] font-bold border border-rose-400/60 bg-rose-500/25 text-rose-100 hover:bg-rose-500/40 cursor-pointer transition-colors"
+                  >
+                    {hud.nearPilgrimFacility.label}
+                  </button>
+                )}
               </div>
             )}
 
@@ -921,8 +946,18 @@ export default function App() {
               !hud.activeNpc &&
               !hud.fuelPanelOpen &&
               !(hud.nearStationId && (hud.isWalking || hud.speedKmh <= 12)) &&
-              (hud.interactPrompt || hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell || (hud.nearJobMarker && !hud.activeJob)) && (
+              (hud.interactPrompt || hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell || hud.nearPilgrimFacility?.kind === 'bus_pamba' || (hud.nearJobMarker && !hud.activeJob)) && (
                 <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-2">
+                  {hud.nearPilgrimFacility?.kind === 'bus_pamba' && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.rideKsrtcBus('pamba')}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-rose-400/70 text-xs font-bold text-rose-100 hover:bg-rose-500/30 transition-colors whitespace-nowrap cursor-pointer shadow-lg"
+                      style={{ backgroundColor: 'rgba(62, 14, 18, 0.94)' }}
+                    >
+                      <span>{hud.nearPilgrimFacility.label}</span>
+                    </button>
+                  )}
                   {hud.interactPrompt && (
                     <button
                       type="button"

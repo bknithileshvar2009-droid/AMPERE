@@ -284,6 +284,7 @@ export class SkylineEngine {
   private refuelStageTimer = 0;
   private nearAttendant: AttendantInfo | null = null;
   private devotionalMode = false;
+  private forestAmbienceTimer = 6.0;
   private pambaVehicleStopCooldown = 0;
   private mapToggleCb: (() => void) | null = null;
   private autoSaveAccum = 0;
@@ -1011,6 +1012,18 @@ export class SkylineEngine {
       this.musicCheckAccum = 0;
       const desiredSlot = this.pickContextMusicSlot();
       this.music.setSlot(desiredSlot);
+    }
+
+    // Soft Kerala forest & distant temple bell chimes while exploring Sabarimala hills
+    if (this.phase === 'playing') {
+      const pPos = this.isWalking ? this.walkerPos : this.carPos;
+      if (pPos.x < -410 && Math.abs(pPos.z) < 185) {
+        this.forestAmbienceTimer -= dt;
+        if (this.forestAmbienceTimer <= 0) {
+          this.forestAmbienceTimer = this.devotionalMode ? 12.5 : 17.5;
+          this.sound.playForestBreezeBell();
+        }
+      }
     }
 
     // Tick simulated phone call duration
@@ -2652,8 +2665,32 @@ export class SkylineEngine {
         : null,
       pilgrimageStage: this.getPilgrimageStage(),
       devotionalMode: this.devotionalMode,
+      nearPilgrimFacility: this.getNearPilgrimFacility(),
       interactPrompt,
     });
+  }
+
+  private getNearPilgrimFacility(): HudSnapshot['nearPilgrimFacility'] {
+    const pos = this.isWalking ? this.walkerPos : this.carPos;
+    if (Math.hypot(pos.x - -564, pos.z - -32) < 19 && pos.y > 18) {
+      return { kind: 'annadanam', label: 'Have Free Annadanam Meal (+40 Hunger)' };
+    }
+    if (Math.hypot(pos.x - -546, pos.z - -24) < 16 && pos.y > 18) {
+      return { kind: 'prasadam', label: 'Collect Aravana & Appam Prasadam (₹80)' };
+    }
+    if (
+      (Math.hypot(pos.x - -462, pos.z - -12) < 16 || Math.hypot(pos.x - -536, pos.z - -22) < 16) &&
+      pos.y > 8
+    ) {
+      return { kind: 'water', label: 'Drink Pure Water (Free · +25 Stamina)' };
+    }
+    if (Math.hypot(pos.x - -398, pos.z - 34) < 24 && pos.y < 6) {
+      return { kind: 'bus_city', label: 'Board KSRTC Bus to AMPERE City (₹60)' };
+    }
+    if (Math.hypot(pos.x - -170, pos.z - 470) < 26 && pos.y < 5) {
+      return { kind: 'bus_pamba', label: 'KSRTC Pilgrimage Bus → Pamba Base (₹60)' };
+    }
+    return null;
   }
 
   private getPilgrimageStage(): string | null {
@@ -2675,6 +2712,63 @@ export class SkylineEngine {
     } else {
       this.showBanner('Standard Exploration Mode');
     }
+    this.emitHud();
+  }
+
+  public usePilgrimageFacility(kind: 'water' | 'annadanam' | 'prasadam'): void {
+    this.sound.unlock(this.save.muted);
+    if (kind === 'water') {
+      this.save.stamina = Math.min(100, (this.save.stamina ?? 60) + 25);
+      this.sound.playMessagePing();
+      this.showBanner('Refreshed at Pure Drinking Water Station (+25 Stamina)');
+    } else if (kind === 'annadanam') {
+      this.save.hunger = Math.min(100, (this.save.hunger ?? 50) + 40);
+      this.save.stamina = Math.min(100, (this.save.stamina ?? 60) + 15);
+      this.sound.playBell();
+      this.showBanner('Annadanam Prasad Served · +40 Hunger · +15 Stamina');
+    } else if (kind === 'prasadam') {
+      if (this.save.credits < 80) {
+        this.showBanner('Need ₹80 for Aravana & Appam Prasadam Counter');
+        return;
+      }
+      this.save.credits -= 80;
+      this.save.hunger = Math.min(100, (this.save.hunger ?? 50) + 25);
+      this.addInventoryItem('aravana_prasadam', 'Aravana & Appam Prasadam', 'food');
+      this.sound.playCash();
+      this.showBanner('Collected Sabarimala Aravana & Appam Prasadam (₹80)');
+    }
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public rideKsrtcBus(dest: 'pamba' | 'city'): void {
+    this.sound.unlock(this.save.muted);
+    if (this.save.credits < 60) {
+      this.showBanner('Need ₹60 for KSRTC Pilgrimage Bus ticket');
+      return;
+    }
+    this.save.credits -= 60;
+    this.sound.playHorn();
+    if (dest === 'pamba') {
+      this.isWalking = true;
+      this.activeExploreSite = this.city.exploreSites.find((s) => s.id === 'pamba_ghat') ?? null;
+      this.walkerPos.set(-404, 0.55, 22);
+      this.walkerYaw = Math.PI / 2;
+      this.walkerMesh.position.copy(this.walkerPos);
+      this.walkerMesh.rotation.y = this.walkerYaw;
+      this.showBanner('KSRTC Bus arrived at Pamba Base · Continue pilgrimage on foot');
+    } else {
+      this.isWalking = false;
+      this.activeExploreSite = null;
+      this.walkerMesh.visible = false;
+      this.carPos.set(-170, 0.65, 456);
+      this.carVel.set(0, 0, 0);
+      this.carYaw = 0;
+      this.showBanner('KSRTC Bus returned to AMPERE Central Bus Station');
+    }
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
     this.emitHud();
   }
 

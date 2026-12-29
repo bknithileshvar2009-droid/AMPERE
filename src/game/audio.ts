@@ -521,6 +521,27 @@ export class SoundEngine {
     });
   }
 
+  public playForestBreezeBell(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Soft distant brass temple bell + harmonic drone over forest hills
+    const freqs = [528, 792, 1056];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.0008, now);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.042 : 0.016, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + 2.4);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 2.45);
+    });
+  }
+
   public setVolume(vol: number): void {
     if (!this.masterGain || this.muted) return;
     this.masterGain.gain.value = Math.max(0, Math.min(1, vol)) * 0.55;

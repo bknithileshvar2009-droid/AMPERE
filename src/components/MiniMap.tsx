@@ -196,8 +196,47 @@ export function MiniMap({
         </defs>
 
         <g clipPath="url(#minimap-clip)">
-          {/* Kerala Sabarimala Hills */}
+          {/* Kerala Sabarimala Hills & Pilgrimage Footpath */}
           <rect x={sabaTL.mx} y={sabaTL.my} width={235 * scale} height={420 * scale} fill="rgba(22, 101, 52, 0.45)" rx={4} />
+          <polyline
+            points={[
+              toMap(-398, 34),
+              toMap(-404, 0),
+              toMap(-436, -10),
+              toMap(-462, -12),
+              toMap(-492, -14),
+              toMap(-516, -11),
+              toMap(-538, 0),
+              toMap(-570, 0),
+            ]
+              .map((pt) => `${pt.mx.toFixed(1)},${pt.my.toFixed(1)}`)
+              .join(' ')}
+            fill="none"
+            stroke="#fbbf24"
+            strokeWidth={1.35}
+            strokeDasharray="2.5 2.5"
+            opacity={0.85}
+          />
+          <text
+            x={toMap(-406, 22).mx}
+            y={toMap(-406, 22).my}
+            textAnchor="middle"
+            fontSize="4.8"
+            fontWeight="700"
+            fill="#fef08a"
+          >
+            PAMBA
+          </text>
+          <text
+            x={toMap(-570, -18).mx}
+            y={toMap(-570, -18).my}
+            textAnchor="middle"
+            fontSize="5.0"
+            fontWeight="700"
+            fill="#fde047"
+          >
+            SABARIMALA
+          </text>
           {/* Vayalur District (Paddy Fields & Murugan Temple) */}
           <rect
             x={vayalurTL.mx}

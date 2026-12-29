@@ -361,58 +361,88 @@ export function buildExplorableTemples(
   saba.position.set(-576, 23.15, 0);
   group.add(saba);
 
-  // Traditional Kerala stone courtyard & surrounding red terracotta-tiled sloped Mandapam roofs
-  const sabaPav = new THREE.Mesh(new THREE.BoxGeometry(26, 0.4, 32), darkGraniteMat);
-  sabaPav.position.set(-6, 0.2, 0);
+  // Traditional Kerala stone courtyard & surrounding Chuttambalam colonnade perimeter
+  const sabaPav = new THREE.Mesh(new THREE.BoxGeometry(30, 0.45, 34), darkGraniteMat);
+  sabaPav.position.set(-4, 0.22, 0);
   saba.add(sabaPav);
 
-  // Sloped golden gabled Kerala Srikovil roof (matching Sabarimala reference photo!)
-  const srikovilBody = new THREE.Mesh(new THREE.BoxGeometry(10.5, 6.2, 12.5), darkGraniteMat);
-  srikovilBody.position.set(-8, 3.3, 0);
-  const srikovilWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 5.0, 4.6), silverMat);
-  srikovilWall.position.set(-2.6, 2.8, 0);
-  const srikovilGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 3.8), sanctumGlowMat);
-  srikovilGlow.rotation.y = Math.PI / 2;
-  srikovilGlow.position.set(-2.22, 2.6, 0);
-  // Iconic golden idol silhouette inside sanctum
-  const ayyappaIdol = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.2, 8), goldMat);
-  ayyappaIdol.position.set(-2.55, 2.1, 0);
-  saba.add(srikovilBody, srikovilWall, srikovilGlow, ayyappaIdol);
+  // Chuttambalam perimeter cloister walls (North, South, West + open East entrance facing Namaskara Mandapam)
+  const chuttWestWall = new THREE.Mesh(new THREE.BoxGeometry(1.2, 4.6, 32), creamPillarMat);
+  chuttWestWall.position.set(-18.2, 2.5, 0);
+  const chuttWestRoof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.45, 34), tileRoofMat);
+  chuttWestRoof.position.set(-18.2, 5.1, 0);
+  chuttWestRoof.rotation.z = 0.22;
+  saba.add(chuttWestWall, chuttWestRoof);
 
-  // Double-pitched golden plated gabled roof!
   for (const s of [-1, 1]) {
-    const slope = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.45, 9.2), goldMat);
-    slope.position.set(-8, 8.2, s * 3.8);
-    slope.rotation.x = s * 0.56;
-    saba.add(slope);
-  }
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.65, 0.9), goldMat);
-  ridge.position.set(-8, 10.6, 0);
-  saba.add(ridge);
-  for (const rx of [-12, -8, -4]) {
-    const kal = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.8, 8), goldMat);
-    kal.position.set(rx, 11.7, 0);
-    saba.add(kal);
-  }
-
-  // Flanking Kerala red-tiled temple wing roofs
-  for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(18, 0.4, 11), tileRoofMat);
-    wing.position.set(-4, 6.2, s * 13.5);
+    const chuttSideWall = new THREE.Mesh(new THREE.BoxGeometry(27, 4.6, 1.1), creamPillarMat);
+    chuttSideWall.position.set(-5, 2.5, s * 15.6);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(29, 0.45, 9.5), tileRoofMat);
+    wing.position.set(-5, 5.6, s * 13.8);
     wing.rotation.x = s * 0.42;
-    saba.add(wing);
+    saba.add(chuttSideWall, wing);
+
+    // Chuttambalam inner colonnade granite pillars
+    for (let px = -14; px <= 5; px += 4.75) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 4.5, 8), darkGraniteMat);
+      col.position.set(px, 2.5, s * 10.6);
+      saba.add(col);
+    }
   }
 
-  // Black iron pilgrimage crowd queue barricades
+  // Main Golden-Plated Kerala Srikovil (Sanctum Sanctorum) + Brass Sopanam steps
+  const srikovilPlinth = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.9, 13.8), darkGraniteMat);
+  srikovilPlinth.position.set(-8, 0.65, 0);
+  const srikovilBody = new THREE.Mesh(new THREE.BoxGeometry(10.6, 6.2, 12.2), darkGraniteMat);
+  srikovilBody.position.set(-8, 4.1, 0);
+  const srikovilBrassBand = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.45, 12.4), goldMat);
+  srikovilBrassBand.position.set(-8, 6.9, 0);
+  const srikovilWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 5.2, 4.8), silverMat);
+  srikovilWall.position.set(-2.55, 3.6, 0);
+  const srikovilGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 3.9), sanctumGlowMat);
+  srikovilGlow.rotation.y = Math.PI / 2;
+  srikovilGlow.position.set(-2.18, 3.3, 0);
+  // Iconic golden idol silhouette inside sanctum + Sopanam doorway brass steps
+  const ayyappaIdol = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.2, 8), goldMat);
+  ayyappaIdol.position.set(-2.5, 2.8, 0);
+  saba.add(srikovilPlinth, srikovilBody, srikovilBrassBand, srikovilWall, srikovilGlow, ayyappaIdol);
+  for (let st = 0; st < 3; st++) {
+    const sopStep = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.28, 3.8), brassMat);
+    sopStep.position.set(-1.7 + st * 0.42, 0.55 + (2 - st) * 0.26, 0);
+    saba.add(sopStep);
+  }
+
+  // Two-tier Kerala Golden Plated Roof + Ornate Mukhamandapam East Gable + Three Thazhikakudam Finials
+  const lowerGoldEaves = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.42, 16.4), goldMat);
+  lowerGoldEaves.position.set(-8, 7.6, 0);
+  const upperPyramidalRoof = new THREE.Mesh(new THREE.ConeGeometry(8.8, 4.4, 4), goldMat);
+  upperPyramidalRoof.rotation.y = Math.PI / 4;
+  upperPyramidalRoof.position.set(-8, 10.6, 0);
+  const eastGableRoof = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.6, 4), goldMat);
+  eastGableRoof.rotation.y = Math.PI / 4;
+  eastGableRoof.position.set(-1.8, 8.2, 0);
+  saba.add(lowerGoldEaves, upperPyramidalRoof, eastGableRoof);
+
+  for (const [fx, fy, fz] of [
+    [-8, 13.3, 0],
+    [-11.2, 11.4, 0],
+    [-1.8, 10.0, 0],
+  ]) {
+    const thazhika = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.85, 10), goldMat);
+    thazhika.position.set(fx, fy, fz);
+    saba.add(thazhika);
+  }
+
+  // Black iron pilgrimage crowd queue barricades leading up to the sanctum courtyard
   for (const fz of [-4.6, 4.6]) {
     const fence = new THREE.Mesh(new THREE.BoxGeometry(11, 1.2, 0.16), ironFenceMat);
     fence.position.set(4, 0.8, fz);
     saba.add(fence);
   }
-  addKuthuvilakku(saba, -0.5, 0.4, -2.5);
-  addKuthuvilakku(saba, -0.5, 0.4, 2.5);
+  addKuthuvilakku(saba, -0.5, 0.45, -2.5);
+  addKuthuvilakku(saba, -0.5, 0.45, 2.5);
   addTempleBell(saba, 2.2, 5.4, -2.6);
-  addIncense(saba, -1.2, 1.8, 0);
+  addIncense(saba, -1.2, 2.4, 0);
 
   // Sacred PAMBA RIVER curving at the foot of Sabarimala Ghat hill!
   const pambaPts = [

@@ -763,6 +763,10 @@ export interface HudSnapshot {
   // Real Sabarimala Pilgrimage Progress & Devotional Visit Mode
   pilgrimageStage: string | null;
   devotionalMode: boolean;
+  nearPilgrimFacility: {
+    kind: 'bus_pamba' | 'bus_city' | 'water' | 'annadanam' | 'prasadam';
+    label: string;
+  } | null;
 }
 
 export interface ControlState {
