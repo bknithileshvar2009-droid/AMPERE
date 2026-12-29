@@ -49,6 +49,7 @@ export interface PlayerVehicleRig {
   }) => void;
   applyCustomization: (custom: VehicleCustomization) => void;
   attachGlbShell: (source: THREE.Group) => void;
+  setDoorAngle: (side: 'left' | 'right', rad: number) => void;
   dispose: () => void;
 }
 
@@ -723,6 +724,38 @@ export function createPlayerVehicle(
   contactShadow.position.y = 0.05;
   root.add(contactShadow);
 
+  // 5b. Articulated Hinged Doors (visible open/close swing during entry & exit)
+  const leftDoorPivot = new THREE.Group();
+  leftDoorPivot.position.set(-0.98, 0.72, -0.58);
+  const leftDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 1.18), paintMaterial);
+  leftDoorPanel.position.set(0, 0, 0.59);
+  const leftDoorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.2), trimChromeMat);
+  leftDoorHandle.position.set(-0.02, 0.08, 0.94);
+  leftDoorPivot.add(leftDoorPanel, leftDoorHandle);
+  leftDoorPivot.visible = false;
+  bodyGroup.add(leftDoorPivot);
+
+  const rightDoorPivot = new THREE.Group();
+  rightDoorPivot.position.set(0.98, 0.72, -0.58);
+  const rightDoorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 1.18), paintMaterial);
+  rightDoorPanel.position.set(0, 0, 0.59);
+  const rightDoorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.2), trimChromeMat);
+  rightDoorHandle.position.set(0.02, 0.08, 0.94);
+  rightDoorPivot.add(rightDoorPanel, rightDoorHandle);
+  rightDoorPivot.visible = false;
+  bodyGroup.add(rightDoorPivot);
+
+  const setDoorAngle = (side: 'left' | 'right', rad: number) => {
+    const clamped = Math.max(0, Math.min(1.15, rad));
+    if (side === 'left') {
+      leftDoorPivot.rotation.y = clamped;
+      leftDoorPivot.visible = clamped > 0.03;
+    } else {
+      rightDoorPivot.rotation.y = -clamped;
+      rightDoorPivot.visible = clamped > 0.03;
+    }
+  };
+
   let glbShellGroup: THREE.Group | null = null;
   const glbTintMaterials: THREE.MeshStandardMaterial[] = [];
 
@@ -761,6 +794,8 @@ export function createPlayerVehicle(
       wingRight,
       canardLeft,
       canardRight,
+      leftDoorPivot,
+      rightDoorPivot,
       ...rearThrusters,
     ]);
     if (headlightBeamLeft) {
@@ -1067,6 +1102,7 @@ export function createPlayerVehicle(
     updateVisuals,
     applyCustomization,
     attachGlbShell,
+    setDoorAngle,
     dispose: () => {
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {

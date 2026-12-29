@@ -16,6 +16,8 @@ interface MiniMapProps {
   onDropWaypoint?: (worldX: number, worldZ: number) => void;
   onClearWaypoint?: () => void;
   size?: number;
+  zoomMode?: 'street' | 'district';
+  onToggleZoom?: () => void;
 }
 
 export function MiniMap({
@@ -31,8 +33,15 @@ export function MiniMap({
   onDropWaypoint,
   onClearWaypoint,
   size = 132,
+  zoomMode: controlledZoomMode,
+  onToggleZoom,
 }: MiniMapProps) {
-  const [zoomMode, setZoomMode] = useState<'street' | 'district'>('district');
+  const [internalZoomMode, setInternalZoomMode] = useState<'street' | 'district'>('district');
+  const zoomMode = controlledZoomMode ?? internalZoomMode;
+  const toggleZoom = () => {
+    if (onToggleZoom) onToggleZoom();
+    else setInternalZoomMode((m) => (m === 'district' ? 'street' : 'district'));
+  };
   const [pinFlash, setPinFlash] = useState<{ x: number; y: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -412,7 +421,7 @@ export function MiniMap({
         onPointerUp={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
-          setZoomMode((m) => (m === 'district' ? 'street' : 'district'));
+          toggleZoom();
         }}
         title={zoomMode === 'district' ? 'Switch to Close-up Street View (190m)' : 'Switch to District-Wide Overview (560m)'}
         aria-label={zoomMode === 'district' ? 'Zoom in to close-up street view' : 'Zoom out to district-wide overview'}

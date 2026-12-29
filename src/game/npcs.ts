@@ -100,6 +100,8 @@ const NPC_SEED_LIST: Array<{
   routine: NpcActor['routine'];
   greeting: string;
   tip: string;
+  malayalamLine?: string;
+  tamilLine?: string;
   yOverride?: number;
 }> = [
   // Core Midtown Tamil Nadu Bazaar street life (z = -92 .. +92)
@@ -154,6 +156,21 @@ const NPC_SEED_LIST: Array<{
   // COASTAL FISH MARKET (300, 300)
   { id: 'fish_mari', name: 'Mariselvi', role: 'fish_vendor', roleLabel: 'Fresh Fish Vendor', district: 'Coastal Fish Market', x: 291, z: 286, radius: 1.0, routine: 'work', greeting: 'Fresh morning catch! Seer fish straight off the boats!', tip: 'Rameswaram fishing boats bring the freshest catch east of Marina Beach.' },
   { id: 'fish_kaveri', name: 'Pachaiammal', role: 'fish_vendor', roleLabel: 'Seafood Vendor', district: 'Coastal Fish Market', x: 309, z: 292, radius: 1.0, routine: 'work', greeting: 'Silvery pomfret and sea prawns on ice — ask for a good price!', tip: 'Watch your step on the wet concrete market floor.' },
+  // REAL SABARIMALA PILGRIMAGE ROUTE & SANNIDHANAM NPCs (Malayalam + Tamil + English)
+  { id: 'ksrtc_pamba', name: 'Driver Rajappan', role: 'volunteer', roleLabel: 'KSRTC Bus Staff · Pamba', district: 'Pamba Base', x: -396, z: 28, radius: 2.2, routine: 'work', greeting: 'Vehicles end at Pamba Base. Please park safely and proceed on foot!', tip: 'Cross the Pamba footbridge past Ganapathy Temple to climb Neelimala.', malayalamLine: 'വാഹനങ്ങൾ പമ്പ വരെ മാത്രം. നടന്ന് സന്നിധാനത്തേക്ക് പോകൂ.', tamilLine: 'வாகனங்கள் பம்பா வரை மட்டுமே. நடந்து சந்நிதானம் செல்லுங்கள்.' },
+  { id: 'priest_pamba', name: 'Pamba Shanthi Krishnan', role: 'priest', roleLabel: 'Priest · Pamba Ganapathy', district: 'Pamba Base', x: -406, z: -26, radius: 1.4, routine: 'pray', greeting: 'Swamiye Saranam Ayyappa! Offer prayers to Lord Ganapathy before the climb.', tip: 'Carry drinking water and keep the forest plastic-free.', malayalamLine: 'സ്വാമിയേ ശരണം അയ്യപ്പാ! ഗണപതി ഭഗവാനെ തൊഴുത് യാത്ര തുടങ്ങൂ.', tamilLine: 'சுவாமியே சரணம் ஐயப்பா! கணபதியை வணங்கி யாத்திரையைத் தொடங்குங்கள்.' },
+  { id: 'med_appachimedu', name: 'Dr. Meera Nair', role: 'volunteer', roleLabel: 'Cardiology Aid · Appachimedu', district: 'Sabarimala Trail', x: -492, z: -10, radius: 1.8, routine: 'work', greeting: 'Please climb slowly and rest here if you feel breathless.', tip: 'Free oxygen and first aid are available 24 hours on this ridge.', malayalamLine: 'മെല്ലെ കയറൂ. ശ്വാസം മുട്ടുണ്ടെങ്കിൽ ഇവിടെ വിശ്രമിക്കാം.', tamilLine: 'மெதுவாக ஏறுங்கள். மூச்சுத் திணறல் இருந்தால் இங்கே ஓய்வு எடுங்கள்.', yOverride: 23.25 },
+  { id: 'sec_nadappanthal', name: 'Officer Harikumar', role: 'volunteer', roleLabel: 'Security · Nadappanthal', district: 'Sabarimala Trail', x: -536, z: 5, radius: 1.4, routine: 'work', greeting: 'Welcome to the Nadappanthal queue. Please keep the sanctity of the 18 steps.', tip: 'Only traditional devotees with Irumudi ascend Pathinettam Padi.', malayalamLine: 'വരിയിൽ ശാന്തമായി നീങ്ങൂ. പതിനെട്ടാം പടിയുടെ പവിത്രത കാത്തുസൂക്ഷിക്കൂ.', tamilLine: 'வரிசையில் அமைதியாகச் செல்லுங்கள். பதினெட்டாம் படியின் புனிதத்தைக் காக்கவும்.', yOverride: 23.25 },
+  { id: 'vavar_guide', name: 'Abdul Rahim', role: 'volunteer', roleLabel: 'Caretaker · Vavar Nada', district: 'Sabarimala Sannidhanam', x: -553, z: 18, radius: 1.2, routine: 'work', greeting: 'Swamiye Saranam! Pilgrims pay respects at Vavar Nada as a symbol of harmony.', tip: 'Malikappurathamma and Manimandapam lie across the northern courtyard.', malayalamLine: 'വാവർ നടയിലേക്ക് സ്വാഗതം! സൗഹാർദ്ദത്തിന്റെ പുണ്യസ്ഥലം.', tamilLine: 'வாவர் நடைக்கு வருக! ஒற்றுமையின் புனிதத் தலம்.', yOverride: 23.25 },
+  { id: 'anna_vol', name: 'Sreekumar', role: 'volunteer', roleLabel: 'Annadanam Volunteer', district: 'Sabarimala Sannidhanam', x: -564, z: -32, radius: 2.0, routine: 'work', greeting: 'Free hot Annadanam meal is served to every pilgrim inside the Mandapam.', tip: 'Drinking water and clean restrooms are signed along the eastern corridor.', malayalamLine: 'എല്ലാവർക്കും സൗജന്യ അന്നദാനം ലഭ്യമാണ്.', tamilLine: 'அனைத்து பக்தர்களுக்கும் இலவச அன்னதானம் வழங்கப்படுகிறது.', yOverride: 23.25 },
+  { id: 'shop_aravana', name: 'Venugopal', role: 'flower_vendor', roleLabel: 'Prasadam & Flowers', district: 'Sabarimala Sannidhanam', x: -546, z: -24, radius: 1.6, routine: 'work', greeting: 'Traditional Aravana, Appam prasadam and fresh flower garlands available.', tip: 'Please dispose of wrappers only in the green bins.', malayalamLine: 'അരവണ, അപ്പം പ്രസാദവും പൂമാലകളും ഇവിടെ ലഭിക്കും.', tamilLine: 'அரவணை, அப்பம் பிரசாதம் மற்றும் பூமாலைகள் இங்கே கிடைக்கும்.', yOverride: 23.25 },
+  // 6 NEW CITY LANDMARK BUILDING NPCs
+  { id: 'npc_mgm', name: 'Dr. Anandavalli', role: 'teacher', roleLabel: 'Dean · MGM College', district: 'North Heritage Quarter', x: -300, z: -262, radius: 3.0, routine: 'walk', greeting: 'Welcome to MGM College! Explore our colonnaded courtyard and clock tower.', tip: 'Check the MiniMap to visit Old Preventorium or Srirangam nearby.' },
+  { id: 'npc_prev', name: 'Subramaniyam', role: 'volunteer', roleLabel: 'Heritage Caretaker', district: 'North Heritage Quarter', x: -60, z: -268, radius: 2.8, routine: 'work', greeting: 'This 1938 Preventorium wing is preserved for city heritage walks.', tip: 'Park carefully along the shaded North Heritage Avenue.' },
+  { id: 'npc_reid', name: 'Surveyor Vikram', role: 'volunteer', roleLabel: 'Survey Officer · Reid Wing', district: 'North Heritage Quarter', x: 180, z: -268, radius: 2.6, routine: 'work', greeting: 'The old Reid Hospital wing is closed for structural restoration — please stay outside.', tip: 'Apollo Care Hospital on the west avenue handles active emergency treatment.' },
+  { id: 'npc_skyview', name: 'Ananya', role: 'shopkeeper', roleLabel: 'Reception · Skyview Tower', district: 'Northeast Corporate Park', x: 300, z: -266, radius: 2.8, routine: 'work', greeting: 'Welcome to Skyview Commercial Tower — offices, retail and coffee plaza inside!', tip: 'Top up aero-fuel at Harbor Bay Fuel south of here.' },
+  { id: 'npc_kaveri', name: 'Muthukumar', role: 'shopkeeper', roleLabel: 'Shopkeeper · Kaveri Arcade', district: 'Southwest Town', x: -300, z: 326, radius: 2.8, routine: 'work', greeting: 'Welcome to Kaveri Residency & ground-floor shopping arcade.', tip: 'Head west on the ghat road from Pamba Base to reach Sabarimala Hills.' },
+  { id: 'npc_play', name: 'Deepthi', role: 'volunteer', roleLabel: 'Host · Kids Playland', district: 'Southwest Family Zone', x: -180, z: 324, radius: 2.4, routine: 'work', greeting: 'Welcome to the Indoor Playground! Step inside to view the slides, ball pit & trampolines.', tip: 'Press E at the front arch to enter and walk around inside.' },
 ];
 
 export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem {
@@ -209,7 +226,9 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
     greeting: string,
     tip: string,
     yOverride?: number,
-    shirtOverride?: number
+    shirtOverride?: number,
+    malayalamLine?: string,
+    tamilLine?: string
   ) => {
     const st = ROLE_STYLES[role];
     const root = new THREE.Group();
@@ -353,7 +372,7 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
     group.add(root);
 
     actors.push({
-      profile: { id, name, role, roleLabel, district, greeting, tip },
+      profile: { id, name, role, roleLabel, district, greeting, tip, malayalamLine, tamilLine },
       root,
       leftLeg,
       rightLeg,
@@ -380,7 +399,23 @@ export function createNpcSystem(scene: THREE.Scene, city: CityWorld): NpcSystem 
 
   // Spawn named interactive Indian citizens
   NPC_SEED_LIST.forEach((n) => {
-    spawnActor(n.id, n.name, n.role, n.roleLabel, n.district, n.x, n.z, n.radius, n.routine, n.greeting, n.tip, n.yOverride);
+    spawnActor(
+      n.id,
+      n.name,
+      n.role,
+      n.roleLabel,
+      n.district,
+      n.x,
+      n.z,
+      n.radius,
+      n.routine,
+      n.greeting,
+      n.tip,
+      n.yOverride,
+      undefined,
+      n.malayalamLine,
+      n.tamilLine
+    );
   });
 
   // Spawn lively crowd extras across city, parks, beach, temples, construction & villages!

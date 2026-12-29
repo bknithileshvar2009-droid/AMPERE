@@ -7,8 +7,10 @@ import {
   Camera,
   Cloud,
   CloudRain,
+  DoorOpen,
   Footprints,
   Fuel,
+  Hand,
   Heart,
   Maximize2,
   MessageCircle,
@@ -17,6 +19,7 @@ import {
   PlaneLanding,
   PlaneTakeoff,
   Play,
+  Power,
   Repeat,
   RotateCcw,
   RotateCw,
@@ -29,7 +32,9 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { FuelBunkModal } from './components/FuelBunkModal';
 import { GaragePanel } from './components/GaragePanel';
+import { JobsModal } from './components/JobsModal';
 import { MiniMap } from './components/MiniMap';
 import { PauseModal } from './components/PauseModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -47,6 +52,9 @@ export default function App() {
   const [markers, setMarkers] = useState<MapMarker[]>([]);
   const [showPhone, setShowPhone] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [mapZoomMode, setMapZoomMode] = useState<'street' | 'district'>('district');
+
+  const toggleMapZoom = () => setMapZoomMode((m) => (m === 'district' ? 'street' : 'district'));
 
   const toggleFullscreen = async () => {
     try {
@@ -85,9 +93,13 @@ export default function App() {
       (snap) => setHud(snap),
       (nextMarkers) => setMarkers(nextMarkers)
     );
+    engine.setMapToggleHandler(() =>
+      setMapZoomMode((m) => (m === 'district' ? 'street' : 'district'))
+    );
     engineRef.current = engine;
 
     return () => {
+      engine.setMapToggleHandler(null);
       engine.dispose();
       engineRef.current = null;
     };
@@ -277,6 +289,8 @@ export default function App() {
                     onDropWaypoint={(x, z) => engineRef.current?.dropCustomWaypoint(x, z)}
                     onClearWaypoint={() => engineRef.current?.clearGpsWaypoint()}
                     size={hud.showTouchControls ? 104 : 130}
+                    zoomMode={mapZoomMode}
+                    onToggleZoom={toggleMapZoom}
                   />
                   <div
                     className="px-2.5 py-0.5 rounded-lg border border-white/10 text-[10px] font-medium text-slate-200 whitespace-nowrap"
@@ -330,6 +344,10 @@ export default function App() {
                     integrity={hud.integrity}
                     mode={hud.mode}
                     boostActive={hud.boostActive}
+                    engineOn={hud.engineOn}
+                    vehicleName={hud.activeVehicle.name}
+                    fuelType={hud.activeVehicle.fuelType}
+                    fuelEmpty={hud.fuelEmpty}
                     compact
                   />
                 )}
@@ -624,6 +642,28 @@ export default function App() {
               </div>
             </div>
 
+            {/* Sabarimala Pilgrimage Route Progress & Devotional Visit Mode */}
+            {hud.pilgrimageStage && (
+              <div
+                className="pointer-events-auto mx-auto mt-1 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-400/50 px-3 py-1.5 text-xs text-amber-100 shadow-lg"
+                style={{ backgroundColor: 'rgba(15, 36, 22, 0.92)' }}
+              >
+                <span className="font-semibold text-amber-300">Sabarimala Yatra:</span>
+                <span>{hud.pilgrimageStage}</span>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleDevotionalMode()}
+                  className={`ml-1 rounded-lg px-2 py-0.5 text-[10px] font-bold border cursor-pointer transition-colors ${
+                    hud.devotionalMode
+                      ? 'border-amber-300 bg-amber-400 text-slate-950'
+                      : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  }`}
+                >
+                  {hud.devotionalMode ? 'Devotional Mode: ON' : 'Devotional Visit Mode'}
+                </button>
+              </div>
+            )}
+
             {/* Center-Bottom interactive Business Interior Drawer */}
             {hud.openBusiness && (
               <div
@@ -736,9 +776,14 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+                {hud.activeNpc.malayalamLine && (
+                  <p className="text-xs font-medium text-emerald-200/95 mb-1 px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-400/20">
+                    ML: {hud.activeNpc.malayalamLine}
+                  </p>
+                )}
                 {hud.activeNpc.tamilLine && (
                   <p className="text-xs font-medium text-amber-200/95 mb-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-400/20">
-                    {hud.activeNpc.tamilLine}
+                    TA: {hud.activeNpc.tamilLine}
                   </p>
                 )}
                 {(hud.activeNpc.speechStatus || (!hud.tamilVoiceAvailable && hud.language === 'ta')) && (
@@ -793,61 +838,104 @@ export default function App() {
               </div>
             )}
 
-            {/* Center-Bottom interactive REFUEL prompt when stopped at a Fuel Station! */}
-            {hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.openBusiness && !hud.activeNpc && !hud.isWalking && (
-              <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-amber-400/60"
-                style={{ backgroundColor: 'rgba(12, 18, 28, 0.92)' }}
+            {/* Center-Bottom Petrol Bunk Station Dispenser Prompt */}
+            {hud.nearStationId && (hud.isWalking || hud.speedKmh <= 12) && !hud.openBusiness && !hud.activeNpc && !hud.fuelPanelOpen && (
+              <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-2xl border border-amber-400/60"
+                style={{ backgroundColor: 'rgba(12, 18, 28, 0.94)' }}
               >
                 <Fuel className="w-5 h-5 text-amber-400 shrink-0" />
                 <div className="text-left">
-                  <div className="text-xs font-semibold text-white whitespace-nowrap">
-                    {hud.nearStationName} · ₹{hud.nearStationPrice.toFixed(2)}/L
+                  <div className="text-xs font-semibold text-white whitespace-nowrap flex items-center gap-1.5">
+                    <span>
+                      {hud.nearStationName} · {hud.activeVehicle.fuelType.toUpperCase()} ₹
+                      {(hud.activeVehicle.fuelType === 'diesel' ? hud.dieselPricePerL : hud.petrolPricePerL).toFixed(2)}/L
+                    </span>
+                    <span
+                      className={`text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded ${
+                        hud.petrolModelStatus === 'loaded'
+                          ? 'bg-emerald-500/25 text-emerald-200'
+                          : 'bg-sky-500/20 text-sky-200'
+                      }`}
+                    >
+                      {hud.petrolModelStatus === 'loaded' ? '3D GLB' : hud.petrolModelStatus === 'error' ? 'STD' : '...'}
+                    </span>
                   </div>
+                  {hud.nearAttendant && (
+                    <div className="text-[10px] text-amber-200/85 max-w-[280px] truncate mt-0.5">
+                      {hud.nearAttendant.name}: &ldquo;{hud.nearAttendant.lineTa}&rdquo;
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 mt-1">
                     <div className="w-28 h-2 rounded-full bg-white/10 overflow-hidden">
                       <div
                         className="h-full rounded-full"
                         style={{
                           width: `${hud.fuelPct}%`,
-                          backgroundColor: hud.isRefueling ? '#34d399' : '#f59e0b',
+                          backgroundColor: hud.fuelPct < 20 ? '#ef4444' : '#f59e0b',
                         }}
                       />
                     </div>
                     <span className="font-display text-[11px] font-semibold text-amber-300 tabular-nums whitespace-nowrap">
-                      {Math.round(hud.fuelL)}/{hud.fuelCapacityL}L
+                      {hud.fuelL.toFixed(1)}/{hud.fuelCapacityL}L ({hud.fuelPct}%)
                     </span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.buyPetrolCan(2)}
-                    className="px-2.5 py-2 rounded-xl border border-amber-400/45 bg-amber-500/15 text-[10px] font-semibold text-amber-100 whitespace-nowrap cursor-pointer"
-                  >
-                    2L Can ₹210
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.toggleRefuel()}
-                    className={`px-4 py-2 rounded-xl font-display text-xs font-bold tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                      hud.isRefueling
-                        ? 'bg-rose-500 text-white hover:bg-rose-400'
-                        : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-                    }`}
-                  >
-                    {hud.isRefueling ? 'STOP REFUEL' : 'REFUEL (E)'}
-                  </button>
+                  {hud.engineOn ? (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleEngine()}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500 text-white font-display text-xs font-bold tracking-wider hover:bg-rose-400 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>STOP ENGINE (F)</span>
+                    </button>
+                  ) : (
+                    <>
+                      {!hud.isWalking && (
+                        <button
+                          type="button"
+                          onClick={() => engineRef.current?.exitVehicle()}
+                          className="flex items-center gap-1 px-3 py-2 rounded-xl border border-sky-400/50 bg-sky-500/20 text-[11px] font-semibold text-sky-100 whitespace-nowrap cursor-pointer"
+                        >
+                          <DoorOpen className="w-3.5 h-3.5" />
+                          <span>Exit Car (E)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => engineRef.current?.openFuelPanel()}
+                        className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-display text-xs font-bold tracking-wider hover:bg-amber-300 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        OPEN PUMP (E)
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* Compact Explore Temple/Market, Ring Bell, Enter Business, & Talk NPC quick prompts */}
+            {/* Compact Explore Temple/Market, Vehicle Enter, Ring Bell, Enter Business, Job & Talk NPC prompts */}
             {!hud.openBusiness &&
               !hud.activeNpc &&
-              !(hud.nearStationId && (hud.canRefuel || hud.isRefueling) && !hud.isWalking) &&
-              (hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell || (hud.nearJobMarker && !hud.activeJob)) && (
+              !hud.fuelPanelOpen &&
+              !(hud.nearStationId && (hud.isWalking || hud.speedKmh <= 12)) &&
+              (hud.interactPrompt || hud.isWalking || hud.nearExploreSite || hud.nearBusiness || hud.nearNpc || hud.nearBell || (hud.nearJobMarker && !hud.activeJob)) && (
                 <div className="pointer-events-auto mx-auto mb-28 sm:mb-24 flex flex-wrap items-center justify-center gap-2">
+                  {hud.interactPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.performContextInteract()}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl border border-amber-400/75 text-xs font-bold text-amber-100 hover:bg-amber-500/30 transition-colors whitespace-nowrap cursor-pointer shadow-lg"
+                      style={{ backgroundColor: 'rgba(62, 34, 6, 0.94)' }}
+                    >
+                      <Hand className="w-4 h-4 text-amber-300" />
+                      <span>
+                        {hud.interactPrompt.label} ({hud.interactPrompt.keyHint})
+                      </span>
+                    </button>
+                  )}
                   {hud.isWalking && hud.activeExploreSite && (
                     <button
                       type="button"
@@ -869,8 +957,8 @@ export default function App() {
                       <Footprints className="w-4 h-4 text-emerald-300" />
                       <span>
                         {hud.nearExploreSite.kind === 'marriage_hall'
-                          ? 'Enter Wedding Hall (V)'
-                          : `Explore ${hud.nearExploreSite.name.split(' ')[0]} (V)`}
+                          ? 'Enter Wedding Hall (E)'
+                          : `Explore ${hud.nearExploreSite.name.split(' ')[0]} (E)`}
                       </span>
                     </button>
                   )}
@@ -910,13 +998,13 @@ export default function App() {
                   {hud.nearJobMarker && !hud.activeJob && (
                     <button
                       type="button"
-                      onClick={() => engineRef.current?.startJob(hud.nearJobMarker!.id)}
+                      onClick={() => engineRef.current?.offerJob(hud.nearJobMarker!.id)}
                       className="flex items-center gap-2 px-4 py-2 rounded-xl border border-teal-400/60 text-xs font-semibold text-teal-100 hover:bg-teal-500/30 transition-colors whitespace-nowrap cursor-pointer"
                       style={{ backgroundColor: 'rgba(8, 38, 38, 0.92)' }}
                     >
                       <Briefcase className="w-4 h-4 text-teal-300" />
                       <span>
-                        Accept {hud.nearJobMarker.title} ({formatInr(hud.nearJobMarker.payInr)})
+                        Job: {hud.nearJobMarker.title} ({formatInr(hud.nearJobMarker.payInr)})
                       </span>
                     </button>
                   )}
@@ -1050,7 +1138,42 @@ export default function App() {
             {/* Bottom strip (desktop mode actions + speedometer when touch controls are off) */}
             {!hud.showTouchControls && (
               <div className="flex items-end justify-between">
-                <div className="pointer-events-auto flex items-center gap-2">
+                <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleEngine()}
+                    disabled={hud.isWalking}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      hud.engineOn
+                        ? 'border-emerald-400/55 text-emerald-100 hover:bg-emerald-500/20'
+                        : 'border-rose-400/55 text-rose-100 hover:bg-rose-500/20'
+                    }`}
+                    style={{ backgroundColor: hud.engineOn ? 'rgba(6, 48, 34, 0.84)' : 'rgba(54, 14, 22, 0.84)' }}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>{hud.engineOn ? 'Engine ON (F)' : 'Engine OFF (F)'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleVehicleExit()}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-400/45 text-xs font-semibold text-sky-100 hover:bg-sky-500/20 transition-colors whitespace-nowrap cursor-pointer"
+                    style={{ backgroundColor: 'rgba(8, 28, 48, 0.82)' }}
+                  >
+                    <DoorOpen className="w-3.5 h-3.5 text-sky-300" />
+                    <span>{hud.isWalking ? 'Enter (E)' : 'Exit Car (E)'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleJobMenu()}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-400/45 text-xs font-semibold text-teal-100 hover:bg-teal-500/20 transition-colors whitespace-nowrap cursor-pointer"
+                    style={{ backgroundColor: 'rgba(8, 34, 38, 0.82)' }}
+                  >
+                    <Briefcase className="w-3.5 h-3.5 text-teal-300" />
+                    <span>Jobs (J)</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => engineRef.current?.honkHorn()}
@@ -1068,7 +1191,7 @@ export default function App() {
                     style={{ backgroundColor: 'rgba(8, 12, 20, 0.78)' }}
                   >
                     <Repeat className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Mode (F)</span>
+                    <span>Mode (V)</span>
                   </button>
 
                   {hud.mode === 'drive' ? (
@@ -1116,6 +1239,10 @@ export default function App() {
                   integrity={hud.integrity}
                   mode={hud.mode}
                   boostActive={hud.boostActive}
+                  engineOn={hud.engineOn}
+                  vehicleName={hud.activeVehicle.name}
+                  fuelType={hud.activeVehicle.fuelType}
+                  fuelEmpty={hud.fuelEmpty}
                 />
               </div>
             )}
@@ -1127,6 +1254,9 @@ export default function App() {
               mode={hud.mode}
               isWalking={hud.isWalking}
               steeringStyle={hud.steeringStyle}
+              engineOn={hud.engineOn}
+              canExitEnter={hud.isWalking ? hud.nearVehicleToEnter || Boolean(hud.activeExploreSite) : true}
+              interactLabel={hud.interactPrompt?.label ?? null}
               onSteer={(val) => engineRef.current?.setTouchInput({ touchSteer: val })}
               onThrottle={(val) => engineRef.current?.setTouchInput({ touchThrottle: val })}
               onReverse={(val) => engineRef.current?.setTouchInput({ touchReverse: val })}
@@ -1138,6 +1268,11 @@ export default function App() {
               onSwitchMode={() => engineRef.current?.cycleMode()}
               onSwitchCamera={() => engineRef.current?.toggleCamera()}
               onHorn={() => engineRef.current?.honkHorn()}
+              onToggleEngine={() => engineRef.current?.toggleEngine()}
+              onExitEnter={() => engineRef.current?.toggleVehicleExit()}
+              onInteract={() => engineRef.current?.performContextInteract()}
+              onOpenMap={toggleMapZoom}
+              onOpenJobs={() => engineRef.current?.toggleJobMenu()}
             />
           )}
 
@@ -1279,10 +1414,101 @@ export default function App() {
         <GaragePanel
           credits={hud.credits}
           vehicle={hud.vehicle}
+          ownedVehicles={hud.ownedVehicles}
+          activeVehicleId={hud.activeVehicle.id}
+          vehicleFuels={hud.vehicleFuels}
+          onSwitchVehicle={(vid) => engineRef.current?.switchVehicle(vid)}
           onUpdate={(patch) => engineRef.current?.updateVehicleCustomization(patch)}
           onUpgrade={(stat) => engineRef.current?.upgradeStat(stat)}
           onClose={() => engineRef.current?.setPhase('playing')}
         />
+      )}
+
+      {/* 4b. Indian Petrol Bunk Dispenser Modal */}
+      {phase === 'playing' && hud && hud.fuelPanelOpen && (
+        <FuelBunkModal
+          stationName={hud.nearStationName ?? 'Indian Petrol Bunk'}
+          activeVehicle={hud.activeVehicle}
+          currentFuelL={hud.fuelL}
+          creditsInr={hud.credits}
+          petrolPricePerL={hud.petrolPricePerL}
+          dieselPricePerL={hud.dieselPricePerL}
+          txBusy={hud.fuelTxBusy}
+          petrolModelStatus={hud.petrolModelStatus}
+          refuelStage={hud.refuelStage}
+          liveLitres={hud.liveRefuelLitres}
+          liveCostInr={hud.liveRefuelCostInr}
+          attendant={hud.nearAttendant}
+          onPickUpNozzle={(fuelType, maxLitres) =>
+            engineRef.current?.startNozzlePickup(fuelType, maxLitres)
+          }
+          onStartPumping={() => engineRef.current?.startPumpingFuel()}
+          onStopPumping={() => engineRef.current?.stopPumpingFuel()}
+          onPayBill={() => engineRef.current?.payRefuelBill()}
+          onConfirmRefuel={(params) => engineRef.current?.purchaseFuel(params)}
+          onBuyReserveCan={(liters) => engineRef.current?.buyPetrolCan(liters)}
+          onClose={() => engineRef.current?.closeFuelPanel()}
+        />
+      )}
+
+      {/* 4c. Complete 10-Job & Mission Menu */}
+      {phase === 'playing' && hud && hud.jobMenuOpen && (
+        <JobsModal
+          activeJob={hud.activeJob}
+          completedHistory={hud.completedJobHistory}
+          jobCooldowns={hud.jobCooldowns}
+          jobsCompletedCount={hud.jobsCompleted}
+          onAcceptJob={(jid) => engineRef.current?.startJob(jid)}
+          onCancelJob={() => engineRef.current?.cancelJob()}
+          onCompleteJob={() => engineRef.current?.completeActiveJob()}
+          onRouteToJob={(job) => engineRef.current?.routeToJob(job)}
+          onClose={() => engineRef.current?.closeJobMenu()}
+        />
+      )}
+
+      {/* 4d. NPC Job Offer Accept/Decline Card */}
+      {phase === 'playing' && hud && hud.jobOffer && !hud.jobMenuOpen && (
+        <div
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-md rounded-2xl border border-teal-400/60 p-4 text-slate-100 shadow-2xl"
+          style={{ backgroundColor: 'rgba(10, 20, 26, 0.96)' }}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-teal-300">
+            Job Offer · {hud.jobOffer.providerName}
+          </div>
+          <div className="text-base font-bold text-white mt-0.5">{hud.jobOffer.job.title}</div>
+          <p className="text-xs text-slate-300 mt-1">{hud.jobOffer.job.description}</p>
+          <div className="flex items-center justify-between text-xs mt-2 text-amber-300 font-semibold">
+            <span>
+              Pay: {formatInr(hud.jobOffer.job.payInr)} + {formatInr(hud.jobOffer.job.tipBonusInr)} tip
+            </span>
+            <span className="text-slate-400 font-normal">
+              {hud.jobOffer.job.pickupName} → {hud.jobOffer.job.dropoffName}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 mt-3">
+            <button
+              type="button"
+              onClick={() => engineRef.current?.declineJob()}
+              className="flex-1 rounded-xl border border-white/20 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 cursor-pointer"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              disabled={hud.jobOffer.onCooldownSec > 0}
+              onClick={() => engineRef.current?.startJob(hud.jobOffer!.job.id)}
+              className={`flex-1 rounded-xl py-2 text-xs font-bold cursor-pointer ${
+                hud.jobOffer.onCooldownSec > 0
+                  ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+                  : 'bg-teal-400 text-slate-950 hover:bg-teal-300'
+              }`}
+            >
+              {hud.jobOffer.onCooldownSec > 0
+                ? `Cooldown ${hud.jobOffer.onCooldownSec}s`
+                : 'Accept Job'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* 5. Pause Menu & Settings */}

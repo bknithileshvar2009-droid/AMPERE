@@ -77,6 +77,29 @@ export type MusicSlotId =
 
 export type JobCategory = 'legal' | 'risky' | 'underground';
 
+export type FuelType = 'petrol' | 'diesel';
+
+export interface VehicleSpec {
+  id: string;
+  name: string;
+  tamilName: string;
+  fuelType: FuelType;
+  tankCapacityL: number;
+  idleBurnPerSec: number;
+  driveBurnPerSec: number;
+  topSpeedKmh: number;
+  canFly: boolean;
+}
+
+export interface CompletedJobRecord {
+  runId: string;
+  jobId: string;
+  title: string;
+  payInr: number;
+  tipInr: number;
+  completedAtMs: number;
+}
+
 export interface JobDef {
   id: string;
   title: string;
@@ -94,13 +117,26 @@ export interface JobDef {
   musicSlot: MusicSlotId;
   description: string;
   durationSec: number;
+  providerName?: string;
+  providerRole?: string;
+  cooldownSec?: number;
+  requiredVehicleType?: 'any' | 'car' | 'auto' | 'bus' | 'truck';
+}
+
+export interface JobOfferState {
+  job: JobDef;
+  providerName: string;
+  onCooldownSec: number;
 }
 
 export interface ActiveJobState {
+  runId: string;
   job: JobDef;
   stage: 'pickup' | 'dropoff';
   timeLeftSec: number;
   distanceM: number;
+  atDestination?: boolean;
+  providerName?: string;
 }
 
 export type RelationshipTier = 'Stranger' | 'Friend' | 'Close Friend' | 'Partner';
@@ -203,6 +239,8 @@ export interface NpcProfile {
   district: string;
   greeting: string;
   tip: string;
+  malayalamLine?: string;
+  tamilLine?: string;
 }
 
 export interface NpcDialogueChoice {
@@ -311,6 +349,7 @@ export interface NpcInteractionState {
   scheduleLabel: string;
   lastReply: string | null;
   tamilLine?: string | null;
+  malayalamLine?: string | null;
   memoryNote?: string | null;
   choices: NpcDialogueChoice[];
   negotiatedPrice?: number | null;
@@ -433,6 +472,19 @@ export interface SaveData {
   petrolCanLiters: number; // 0, 2, or 5
   activeNews: NewsItem[];
   transactionLog: TransactionEntry[];
+  // Per-vehicle fuel, engine, door/player position & persistent job system
+  activeVehicleId: string;
+  ownedVehicleIds: string[];
+  vehicleFuels: Record<string, number>;
+  vehicleConditions: Record<string, number>;
+  engineOn: boolean;
+  savedActiveJob: ActiveJobState | null;
+  completedJobHistory: CompletedJobRecord[];
+  jobCooldowns: Record<string, number>;
+  claimedJobRunIds: string[];
+  savedCarPos: { x: number; y: number; z: number; yaw: number } | null;
+  savedPlayerPos: { x: number; y: number; z: number; yaw: number } | null;
+  savedIsWalking: boolean;
 }
 
 export interface ColliderBox {
@@ -467,6 +519,8 @@ export interface FuelStationDef {
 export interface LandmarkDef {
   id: string;
   name: string;
+  district?: string;
+  description?: string;
   x: number;
   y: number;
   z: number;
@@ -680,6 +734,35 @@ export interface HudSnapshot {
   activeNews: NewsItem[];
   transactionLog: TransactionEntry[];
   blockedZones: BlockedZone[];
+  // Repaired Vehicle, Fuel Bunk, Door & Job System HUD state
+  activeVehicle: VehicleSpec;
+  ownedVehicles: VehicleSpec[];
+  vehicleFuels: Record<string, number>;
+  engineOn: boolean;
+  doorState: 'closed' | 'opening' | 'open' | 'closing';
+  nearVehicleToEnter: boolean;
+  nearFuelPump: boolean;
+  fuelPanelOpen: boolean;
+  fuelTxBusy: boolean;
+  petrolPricePerL: number;
+  dieselPricePerL: number;
+  jobOffer: JobOfferState | null;
+  jobMenuOpen: boolean;
+  completedJobHistory: CompletedJobRecord[];
+  jobCooldowns: Record<string, number>;
+  nearAtm: boolean;
+  nearHouseEntrance: boolean;
+  interactPrompt: { label: string; keyHint: string; kind: string } | null;
+  // 3D Warehouse Indian Petrol Pump & Animated Refuelling Sequence
+  petrolModelStatus: 'loading' | 'loaded' | 'error';
+  refuelStage: 'idle' | 'nozzle_pickup' | 'nozzle_inserted' | 'pumping' | 'returning_nozzle' | 'payment' | 'done';
+  liveRefuelLitres: number;
+  liveRefuelCostInr: number;
+  liveRefuelFuelType: FuelType;
+  nearAttendant: { name: string; role: string; stationName: string; lineEn: string; lineTa: string } | null;
+  // Real Sabarimala Pilgrimage Progress & Devotional Visit Mode
+  pilgrimageStage: string | null;
+  devotionalMode: boolean;
 }
 
 export interface ControlState {

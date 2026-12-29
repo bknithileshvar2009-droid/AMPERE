@@ -6,11 +6,16 @@ import {
   PaintFinish,
   UPGRADE_COSTS,
   VehicleCustomization,
+  VehicleSpec,
 } from '../game/types';
 
 interface GaragePanelProps {
   credits: number;
   vehicle: VehicleCustomization;
+  ownedVehicles?: VehicleSpec[];
+  activeVehicleId?: string;
+  vehicleFuels?: Record<string, number>;
+  onSwitchVehicle?: (vehicleId: string) => void;
   onUpdate: (patch: Partial<VehicleCustomization>) => void;
   onUpgrade: (stat: 'speedLevel' | 'batteryLevel' | 'armorLevel') => void;
   onClose: () => void;
@@ -19,11 +24,15 @@ interface GaragePanelProps {
 export function GaragePanel({
   credits,
   vehicle,
+  ownedVehicles = [],
+  activeVehicleId,
+  vehicleFuels = {},
+  onSwitchVehicle,
   onUpdate,
   onUpgrade,
   onClose,
 }: GaragePanelProps) {
-  const [tab, setTab] = useState<'exterior' | 'upgrades'>('exterior');
+  const [tab, setTab] = useState<'exterior' | 'upgrades' | 'fleet'>('exterior');
 
   const upgradeRows: {
     key: 'speedLevel' | 'batteryLevel' | 'armorLevel';
@@ -91,10 +100,27 @@ export function GaragePanel({
             >
               Performance
             </button>
+            {ownedVehicles.length > 0 && onSwitchVehicle && (
+              <button
+                type="button"
+                onClick={() => setTab('fleet')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  tab === 'fleet'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Fleet ({ownedVehicles.length})
+              </button>
+            )}
           </div>
 
           <span className="text-xs text-slate-400 whitespace-nowrap">
-            {tab === 'exterior' ? 'Paint, finish, wheels & lighting' : 'Spend credits earned in missions'}
+            {tab === 'exterior'
+              ? 'Paint, finish, wheels & lighting'
+              : tab === 'fleet'
+              ? 'Switch Petrol / Diesel vehicles (separate fuel tanks)'
+              : 'Spend credits earned in missions'}
           </span>
         </div>
 
@@ -200,6 +226,61 @@ export function GaragePanel({
                 })}
               </div>
             </div>
+          </div>
+        ) : tab === 'fleet' && onSwitchVehicle ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-48 overflow-y-auto">
+            {ownedVehicles.map((v) => {
+              const active = v.id === activeVehicleId;
+              const fuelL = vehicleFuels[v.id] ?? v.tankCapacityL * 0.75;
+              const pct = Math.round((fuelL / v.tankCapacityL) * 100);
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onSwitchVehicle(v.id)}
+                  className={`flex flex-col justify-between p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'border-amber-400 bg-amber-500/15'
+                      : 'border-white/10 bg-white/[0.03] hover:bg-white/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white truncate">{v.name}</span>
+                    <span
+                      className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                        v.fuelType === 'diesel'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {v.fuelType}
+                    </span>
+                  </div>
+                  <div className="mt-2">
+                    <div className="flex justify-between text-[10px] text-slate-300 mb-1 tabular-nums">
+                      <span>{v.canFly ? 'Drive / Fly' : 'Ground'}</span>
+                      <span>
+                        {fuelL.toFixed(1)}/{v.tankCapacityL}L ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: pct < 20 ? '#ef4444' : '#f59e0b',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {active && (
+                    <span className="mt-2 text-[10px] font-bold text-amber-300 uppercase">
+                      Active Vehicle
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

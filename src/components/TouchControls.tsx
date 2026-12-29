@@ -4,9 +4,14 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Briefcase,
   Camera,
+  DoorOpen,
   Flame,
+  Hand,
+  Map as MapIcon,
   PlaneLanding,
+  Power,
   Repeat,
   Volume2,
 } from 'lucide-react';
@@ -16,6 +21,9 @@ interface TouchControlsProps {
   mode: VehicleMode;
   isWalking?: boolean;
   steeringStyle?: SteeringStyle;
+  engineOn?: boolean;
+  canExitEnter?: boolean;
+  interactLabel?: string | null;
   onSteer: (val: number) => void;
   onThrottle: (val: number) => void;
   onReverse: (val: number) => void;
@@ -27,12 +35,20 @@ interface TouchControlsProps {
   onSwitchMode: () => void;
   onSwitchCamera: () => void;
   onHorn?: () => void;
+  onToggleEngine?: () => void;
+  onExitEnter?: () => void;
+  onInteract?: () => void;
+  onOpenMap?: () => void;
+  onOpenJobs?: () => void;
 }
 
 export function TouchControls({
   mode,
   isWalking = false,
   steeringStyle = 'joystick',
+  engineOn = true,
+  canExitEnter = true,
+  interactLabel = null,
   onSteer,
   onThrottle,
   onReverse,
@@ -44,6 +60,11 @@ export function TouchControls({
   onSwitchMode,
   onSwitchCamera,
   onHorn,
+  onToggleEngine,
+  onExitEnter,
+  onInteract,
+  onOpenMap,
+  onOpenJobs,
 }: TouchControlsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const joyBaseRef = useRef<HTMLDivElement>(null);
@@ -261,7 +282,54 @@ export function TouchControls({
 
       {/* Right side: Simulator Controls or streamlined Walking Controls */}
       {isWalking ? (
-        <div className="pointer-events-auto flex items-end gap-2">
+        <div className="pointer-events-auto flex flex-col items-end gap-2">
+          <div className="flex items-center gap-1.5">
+            {onOpenMap && (
+              <button
+                type="button"
+                onClick={onOpenMap}
+                className="flex items-center gap-1 px-2.5 min-h-[38px] rounded-xl border border-white/20 text-[10px] font-display font-semibold text-slate-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(10, 16, 26, 0.82)' }}
+              >
+                <MapIcon className="w-3.5 h-3.5 text-sky-300" />
+                <span>MAP</span>
+              </button>
+            )}
+            {onOpenJobs && (
+              <button
+                type="button"
+                onClick={onOpenJobs}
+                className="flex items-center gap-1 px-2.5 min-h-[38px] rounded-xl border border-teal-400/45 text-[10px] font-display font-semibold text-teal-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(8, 36, 38, 0.84)' }}
+              >
+                <Briefcase className="w-3.5 h-3.5 text-teal-300" />
+                <span>JOBS</span>
+              </button>
+            )}
+            {onInteract && interactLabel && (
+              <button
+                type="button"
+                onClick={onInteract}
+                className="flex items-center gap-1 px-3 min-h-[38px] rounded-xl border border-amber-400/60 text-[10px] font-display font-bold text-amber-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(120, 62, 6, 0.88)' }}
+              >
+                <Hand className="w-3.5 h-3.5 text-amber-300" />
+                <span>USE</span>
+              </button>
+            )}
+            {onExitEnter && canExitEnter && (
+              <button
+                type="button"
+                onClick={onExitEnter}
+                className="flex items-center gap-1 px-3 min-h-[38px] rounded-xl border border-emerald-400/60 text-[10px] font-display font-bold text-emerald-100 whitespace-nowrap"
+                style={{ backgroundColor: 'rgba(6, 58, 42, 0.86)' }}
+              >
+                <DoorOpen className="w-3.5 h-3.5 text-emerald-300" />
+                <span>ENTER</span>
+              </button>
+            )}
+          </div>
+          <div className="flex items-end gap-2">
           <button
             type="button"
             onPointerDown={(e) => {
@@ -308,9 +376,77 @@ export function TouchControls({
           >
             WALK
           </button>
+          </div>
         </div>
       ) : (
       <div className="pointer-events-auto flex flex-col items-end gap-2">
+        {/* Top quick-action row: ENGINE, EXIT, INTERACT, MAP, JOBS */}
+        <div className="flex flex-wrap justify-end items-center gap-1.5">
+          {onOpenMap && (
+            <button
+              type="button"
+              onClick={onOpenMap}
+              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-white/20 text-[10px] font-display font-semibold text-slate-100 whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(10, 16, 26, 0.8)' }}
+            >
+              <MapIcon className="w-3 h-3 text-sky-300" />
+              <span>MAP</span>
+            </button>
+          )}
+          {onOpenJobs && (
+            <button
+              type="button"
+              onClick={onOpenJobs}
+              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-teal-400/45 text-[10px] font-display font-semibold text-teal-100 whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(8, 36, 38, 0.82)' }}
+            >
+              <Briefcase className="w-3 h-3 text-teal-300" />
+              <span>JOBS</span>
+            </button>
+          )}
+          {onToggleEngine && (
+            <button
+              type="button"
+              onClick={onToggleEngine}
+              className={`flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border text-[10px] font-display font-bold whitespace-nowrap ${
+                engineOn
+                  ? 'border-emerald-400/60 text-emerald-100'
+                  : 'border-rose-400/60 text-rose-100'
+              }`}
+              style={{
+                backgroundColor: engineOn
+                  ? 'rgba(6, 58, 42, 0.84)'
+                  : 'rgba(68, 16, 24, 0.84)',
+              }}
+            >
+              <Power className="w-3 h-3" />
+              <span>{engineOn ? 'ENG ON' : 'ENG OFF'}</span>
+            </button>
+          )}
+          {onInteract && interactLabel && (
+            <button
+              type="button"
+              onClick={onInteract}
+              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-amber-400/60 text-[10px] font-display font-bold text-amber-100 whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(120, 62, 6, 0.88)' }}
+            >
+              <Hand className="w-3 h-3 text-amber-300" />
+              <span>USE</span>
+            </button>
+          )}
+          {onExitEnter && (
+            <button
+              type="button"
+              onClick={onExitEnter}
+              className="flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl border border-sky-400/55 text-[10px] font-display font-bold text-sky-100 whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(10, 34, 62, 0.84)' }}
+            >
+              <DoorOpen className="w-3 h-3 text-sky-300" />
+              <span>EXIT</span>
+            </button>
+          )}
+        </div>
+
         {/* Upper utility row */}
         <div className="flex items-center gap-2">
           {onHandbrake && mode === 'drive' && (

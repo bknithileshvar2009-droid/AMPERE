@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { buildIndianStreetDistrict, IndianStreetDistrict } from './indianStreetDistrict';
 import { buildIndiaWorld, IndiaWorldExpansion } from './indiaWorld';
+import { buildLandmarkBuildings, LandmarkBuildingsExpansion } from './landmarkBuildings';
 import { buildIndianMarkets, IndianMarketsWorld } from './markets';
+import { FuelStationMount } from './petrolBunkSystem';
+import { buildSabarimalaExpansion, SabarimalaExpansion } from './sabarimalaExpansion';
 import { buildExplorableTemples, TempleComplexes } from './temples';
 import { TextureLibrary } from './textures';
 import { BusinessDef, ColliderBox, EventThemeId, ExploreSiteDef, FuelStationDef, LandingPad, LandmarkDef, TunnelVolume, VideoScreenHudState } from './types';
@@ -25,6 +28,7 @@ export interface CityWorld {
   colliders: ColliderBox[];
   landingPads: LandingPad[];
   fuelStations: FuelStationDef[];
+  fuelStationMounts: FuelStationMount[];
   landmarks: LandmarkDef[];
   businesses: BusinessDef[];
   exploreSites: ExploreSiteDef[];
@@ -85,6 +89,7 @@ export function buildCity(
   const colliders: ColliderBox[] = [];
   const landingPads: LandingPad[] = [];
   const fuelStations: FuelStationDef[] = [];
+  const fuelStationMounts: FuelStationMount[] = [];
   const tunnelVolumes: TunnelVolume[] = [];
   const waterRects: WaterRect[] = [];
   const rand = mulberry32(2026);
@@ -608,23 +613,28 @@ export function buildCity(
     zoneRing.position.set(0, 0.26, 12);
     stGroup.add(zoneRing);
 
-    // Authentic Indian Oil style orange-and-royal-blue cantilevered canopy!
+    // Placeholder boxy structure group — hidden automatically when real 3D Warehouse GLB finishes loading!
+    const placeholder = new THREE.Group();
+    placeholder.name = `placeholder_${id}`;
+    stGroup.add(placeholder);
+
+    // Authentic Indian Oil style orange-and-royal-blue cantilevered canopy (fallback before GLB loads)
     const canopyH = 6.8;
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(36, 1.35, 22), fuelOrangeMat);
     canopy.position.set(0, canopyH, 10);
     canopy.castShadow = !isSoftwareGl;
     canopy.receiveShadow = true;
-    stGroup.add(canopy);
+    placeholder.add(canopy);
 
     // Royal blue upper trim band crowning the orange fascia
     const canopyTrim = new THREE.Mesh(new THREE.BoxGeometry(36.3, 0.38, 22.3), fuelBlueMat);
     canopyTrim.position.set(0, canopyH + 0.72, 10);
-    stGroup.add(canopyTrim);
+    placeholder.add(canopyTrim);
 
     // Bright white corrugated soffit underside
     const soffit = new THREE.Mesh(new THREE.BoxGeometry(35.2, 0.14, 21.2), archWhiteMat);
     soffit.position.set(0, canopyH - 0.68, 10);
-    stGroup.add(soffit);
+    placeholder.add(soffit);
 
     // Bilingual Indian fuel station fascia signboard on front & back
     const signGeo = new THREE.PlaneGeometry(24, 2.2);
@@ -633,13 +643,13 @@ export function buildCity(
     const backSign = new THREE.Mesh(signGeo, stationSignMat);
     backSign.rotation.y = Math.PI;
     backSign.position.set(0, canopyH + 0.08, -1.12);
-    stGroup.add(frontSign, backSign);
+    placeholder.add(frontSign, backSign);
 
     // Bright LED underside soffit lights
     for (const lx of [-10, 0, 10]) {
       const led = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.16, 8), lampGlowMat);
       led.position.set(lx, canopyH - 0.76, 10);
-      stGroup.add(led);
+      placeholder.add(led);
     }
 
     // 4 Canopy support columns (orange lower base + white upper column)
@@ -651,7 +661,7 @@ export function buildCity(
         const upperCol = new THREE.Mesh(new THREE.BoxGeometry(0.86, canopyH - 3.3, 0.86), archWhiteMat);
         upperCol.position.set(px, 2.9 + (canopyH - 3.3) / 2, pz);
         upperCol.castShadow = !isSoftwareGl;
-        stGroup.add(lowerCol, upperCol);
+        placeholder.add(lowerCol, upperCol);
       }
     }
 
@@ -659,7 +669,7 @@ export function buildCity(
     for (const ix of [-8, 0, 8]) {
       const island = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.36, 7.8), concreteMat);
       island.position.set(ix, 0.35, 10);
-      stGroup.add(island);
+      placeholder.add(island);
 
       // Alternating yellow-black hazard kerb strips
       for (let ks = 0; ks < 6; ks++) {
@@ -668,31 +678,31 @@ export function buildCity(
           ks % 2 === 0 ? yellowBollardMat : fuelBlackMat
         );
         kerb.position.set(ix, 0.34, 6.8 + ks * 1.28);
-        stGroup.add(kerb);
+        placeholder.add(kerb);
       }
 
       // Orange dispenser body with crisp white meter panel
       const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.4, 0.76), fuelOrangeMat);
       pump.position.set(ix, 1.55, 10);
       pump.castShadow = !isSoftwareGl;
-      stGroup.add(pump);
+      placeholder.add(pump);
 
       const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.68), pumpDisplayMat);
       disp.position.set(ix, 1.98, 10.4);
       const dispB = disp.clone();
       dispB.rotation.y = Math.PI;
       dispB.position.z = 9.6;
-      stGroup.add(disp, dispB);
+      placeholder.add(disp, dispB);
 
       const cap = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.32, 0.84), fuelBlueMat);
       cap.position.set(ix, 2.88, 10);
-      stGroup.add(cap);
+      placeholder.add(cap);
 
       // Protective yellow-and-black corner bollards at island ends
       for (const bz of [6.6, 13.4]) {
         const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.05, 8), yellowBollardMat);
         bol.position.set(ix, 0.78, bz);
-        stGroup.add(bol);
+        placeholder.add(bol);
       }
 
       // Slim collider strictly for center pump cabinet so player can pull right alongside
@@ -716,19 +726,19 @@ export function buildCity(
     store.position.set(0, storeH / 2 + 0.2, storeZ);
     store.castShadow = !isSoftwareGl;
     store.receiveShadow = true;
-    stGroup.add(store);
+    placeholder.add(store);
 
     const glassFront = new THREE.Mesh(
       new THREE.PlaneGeometry(storeW - 6, storeH - 2.1),
       warmStoreGlowMat
     );
     glassFront.position.set(0, storeH / 2 - 0.2, storeZ + storeD / 2 + 0.08);
-    stGroup.add(glassFront);
+    placeholder.add(glassFront);
 
     // Orange awning stripe above office windows
     const officeBand = new THREE.Mesh(new THREE.BoxGeometry(storeW + 0.8, 0.55, storeD + 0.8), fuelOrangeMat);
     officeBand.position.set(0, storeH - 0.2, storeZ);
-    stGroup.add(officeBand);
+    placeholder.add(officeBand);
 
     // Sloped terracotta-tiled roof matching Indian Oil station reference photo
     for (const s of [-1, 1]) {
@@ -736,7 +746,7 @@ export function buildCity(
       roofSlope.position.set(0, storeH + 1.55, storeZ + s * 3.8);
       roofSlope.rotation.x = s * 0.38;
       roofSlope.castShadow = !isSoftwareGl;
-      stGroup.add(roofSlope);
+      placeholder.add(roofSlope);
     }
 
     colliders.push({
@@ -769,13 +779,23 @@ export function buildCity(
     board.position.set(totemX, 8.2, 28);
     stGroup.add(board);
 
+    fuelStationMounts.push({
+      id,
+      name,
+      group: stGroup,
+      placeholder,
+      x: cx,
+      z: cz,
+      pricePerL,
+    });
+
     fuelStations.push({
       id,
       name,
       x: cx,
       y: 0.24,
       z: cz + 12,
-      radius: 21,
+      radius: 24,
       pricePerL,
     });
   };
@@ -1062,7 +1082,13 @@ export function buildCity(
         (bx === 0 && bz === 4) || // Kollywood Film Production Set
         (bx === 4 && bz === 5) || // Palavara Santhai Market
         (bx === 5 && bz === 4) || // Ponmalai Wholesale Market
-        (bx === 5 && bz === 5);   // Coastal Fish Market
+        (bx === 5 && bz === 5) || // Coastal Fish Market
+        (bx === 0 && bz === 0) || // MGM College Campus
+        (bx === 2 && bz === 0) || // Old Preventorium
+        (bx === 4 && bz === 0) || // Reid Hospital (Heritage Wing)
+        (bx === 5 && bz === 0) || // Skyview Commercial Tower
+        (bx === 0 && bz === 5) || // Kaveri Residency & Arcade
+        (bx === 1 && bz === 5);   // Children's Indoor Playground
       if (isIndiaBlock) {
         continue;
       }
@@ -1496,10 +1522,22 @@ export function buildCity(
   const worldEvents: WorldEventsExpansion = buildWorldEvents(scene, textures, isSoftwareGl);
   colliders.push(...worldEvents.colliders);
 
+  // 15. Build 6 Architectural Landmark Buildings (MGM College, Playground, Reid Hospital, Preventorium, Towers)
+  const landmarkBuildings: LandmarkBuildingsExpansion = buildLandmarkBuildings(scene, textures, isSoftwareGl);
+  colliders.push(...landmarkBuildings.colliders);
+  landmarks.push(...landmarkBuildings.landmarks);
+
+  // 16. Build Real Sabarimala Ayyappa Temple & Pilgrimage Expansion (Pamba → Neelimala → Appachimedu → Saramkuthi → Sannidhanam)
+  const sabarimalaExpansion: SabarimalaExpansion = buildSabarimalaExpansion(scene, textures, isSoftwareGl);
+  colliders.push(...sabarimalaExpansion.colliders);
+  landmarks.push(...sabarimalaExpansion.landmarks);
+
   const exploreSites: ExploreSiteDef[] = [
     ...temples.exploreSites,
     ...markets.exploreSites,
     ...worldEvents.exploreSites,
+    ...landmarkBuildings.exploreSites,
+    ...sabarimalaExpansion.exploreSites,
   ];
   const _defaultOrigin = new THREE.Vector3();
 
@@ -1637,6 +1675,8 @@ export function buildCity(
     temples.update(dt, time, nightFactor);
     markets.update(time, nightFactor);
     worldEvents.update(dt, time, nightFactor, playerPos ?? _defaultOrigin);
+    landmarkBuildings.update(dt, time, nightFactor, playerPos ?? _defaultOrigin);
+    sabarimalaExpansion.update(dt, time, nightFactor);
   };
 
   return {
@@ -1644,6 +1684,7 @@ export function buildCity(
     colliders,
     landingPads,
     fuelStations,
+    fuelStationMounts,
     landmarks,
     businesses: indiaWorld.businesses,
     exploreSites,
@@ -1668,6 +1709,8 @@ export function buildCity(
       fineDetailGroup.visible = showFineDetails;
     },
     dispose: () => {
+      sabarimalaExpansion.dispose();
+      landmarkBuildings.dispose();
       worldEvents.dispose();
       markets.dispose();
       temples.dispose();

@@ -1,4 +1,5 @@
-import { FUEL_CAPACITY_L, GraphicsQuality, PhoneThemeId, SaveData, WeatherMode } from './types';
+import { VEHICLE_SPECS } from './lifeSimData';
+import { GraphicsQuality, PhoneThemeId, SaveData, WeatherMode } from './types';
 
 const STORAGE_KEY = 'ampere_indian_open_world_save_v2';
 const LEGACY_STORAGE_KEY = 'skyline_flying_city_save_v1';
@@ -25,7 +26,7 @@ export function createDefaultSave(): SaveData {
   return {
     credits: 12500,
     distanceKm: 0,
-    fuelL: FUEL_CAPACITY_L,
+    fuelL: 60,
     checkpointsTotal: 0,
     discoveredLandmarks: [],
     bestTimes: {},
@@ -144,6 +145,18 @@ export function createDefaultSave(): SaveData {
         timestampMs: Date.now() - 360000,
       },
     ],
+    activeVehicleId: 'aether_s9',
+    ownedVehicleIds: VEHICLE_SPECS.map((v) => v.id),
+    vehicleFuels: Object.fromEntries(VEHICLE_SPECS.map((v) => [v.id, v.tankCapacityL])),
+    vehicleConditions: Object.fromEntries(VEHICLE_SPECS.map((v) => [v.id, 100])),
+    engineOn: true,
+    savedActiveJob: null,
+    completedJobHistory: [],
+    jobCooldowns: {},
+    claimedJobRunIds: [],
+    savedCarPos: null,
+    savedPlayerPos: null,
+    savedIsWalking: false,
   };
 }
 
@@ -155,10 +168,31 @@ export function loadSaveData(): SaveData {
       window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<SaveData>;
-    const savedFuel =
-      typeof parsed.fuelL === 'number' && Number.isFinite(parsed.fuelL)
-        ? Math.max(0, Math.min(FUEL_CAPACITY_L, parsed.fuelL))
-        : FUEL_CAPACITY_L;
+    const validActiveVehId =
+      typeof parsed.activeVehicleId === 'string' &&
+      VEHICLE_SPECS.some((v) => v.id === parsed.activeVehicleId)
+        ? parsed.activeVehicleId
+        : 'aether_s9';
+    const activeSpec =
+      VEHICLE_SPECS.find((v) => v.id === validActiveVehId) ?? VEHICLE_SPECS[0];
+    const sanitizedFuels: Record<string, number> = {};
+    const sanitizedConds: Record<string, number> = {};
+    for (const v of VEHICLE_SPECS) {
+      const rawFuel = parsed.vehicleFuels?.[v.id];
+      if (typeof rawFuel === 'number' && Number.isFinite(rawFuel)) {
+        sanitizedFuels[v.id] = Math.max(0, Math.min(v.tankCapacityL, rawFuel));
+      } else if (v.id === validActiveVehId && typeof parsed.fuelL === 'number' && Number.isFinite(parsed.fuelL)) {
+        sanitizedFuels[v.id] = Math.max(0, Math.min(v.tankCapacityL, parsed.fuelL));
+      } else {
+        sanitizedFuels[v.id] = v.tankCapacityL;
+      }
+      const rawCond = parsed.vehicleConditions?.[v.id];
+      sanitizedConds[v.id] =
+        typeof rawCond === 'number' && Number.isFinite(rawCond)
+          ? Math.max(0, Math.min(100, rawCond))
+          : 100;
+    }
+    const savedFuel = sanitizedFuels[activeSpec.id];
     const camDist =
       typeof parsed.cameraDistance === 'number' && Number.isFinite(parsed.cameraDistance)
         ? Math.max(0.75, Math.min(1.65, parsed.cameraDistance))
@@ -336,6 +370,54 @@ export function loadSaveData(): SaveData {
       transactionLog: Array.isArray(parsed.transactionLog)
         ? parsed.transactionLog.slice(0, 30)
         : defaults.transactionLog,
+      activeVehicleId: validActiveVehId,
+      ownedVehicleIds:
+        Array.isArray(parsed.ownedVehicleIds) && parsed.ownedVehicleIds.length > 0
+          ? Array.from(new Set([...parsed.ownedVehicleIds, 'aether_s9']))
+          : defaults.ownedVehicleIds,
+      vehicleFuels: sanitizedFuels,
+      vehicleConditions: sanitizedConds,
+      engineOn:
+        typeof parsed.engineOn === 'boolean' ? parsed.engineOn && savedFuel > 0.05 : savedFuel > 0.05,
+      savedActiveJob:
+        parsed.savedActiveJob &&
+        typeof parsed.savedActiveJob === 'object' &&
+        parsed.savedActiveJob.job?.id
+          ? parsed.savedActiveJob
+          : null,
+      completedJobHistory: Array.isArray(parsed.completedJobHistory)
+        ? parsed.completedJobHistory.slice(0, 40)
+        : [],
+      jobCooldowns:
+        parsed.jobCooldowns && typeof parsed.jobCooldowns === 'object'
+          ? parsed.jobCooldowns
+          : {},
+      claimedJobRunIds: Array.isArray(parsed.claimedJobRunIds)
+        ? parsed.claimedJobRunIds.slice(-80)
+        : [],
+      savedCarPos:
+        parsed.savedCarPos &&
+        Number.isFinite(parsed.savedCarPos.x) &&
+        Number.isFinite(parsed.savedCarPos.z)
+          ? {
+              x: parsed.savedCarPos.x,
+              y: Number.isFinite(parsed.savedCarPos.y) ? parsed.savedCarPos.y : 0.06,
+              z: parsed.savedCarPos.z,
+              yaw: Number.isFinite(parsed.savedCarPos.yaw) ? parsed.savedCarPos.yaw : 0,
+            }
+          : null,
+      savedPlayerPos:
+        parsed.savedPlayerPos &&
+        Number.isFinite(parsed.savedPlayerPos.x) &&
+        Number.isFinite(parsed.savedPlayerPos.z)
+          ? {
+              x: parsed.savedPlayerPos.x,
+              y: Number.isFinite(parsed.savedPlayerPos.y) ? parsed.savedPlayerPos.y : 0.06,
+              z: parsed.savedPlayerPos.z,
+              yaw: Number.isFinite(parsed.savedPlayerPos.yaw) ? parsed.savedPlayerPos.yaw : 0,
+            }
+          : null,
+      savedIsWalking: Boolean(parsed.savedIsWalking),
     };
   } catch {
     return defaults;

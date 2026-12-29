@@ -1120,8 +1120,8 @@ export function buildIndiaWorld(
       return 0.16;
     }
 
-    // Sabarimala Ghat ramp (x = -490..-390, z = -9..9)
-    if (x <= ghatStartX && x >= ghatEndX && Math.abs(z) <= 10.5) {
+    // Sabarimala Ghat & Neelimala pilgrimage climb (x = -490..-390, z = -18..18)
+    if (x <= ghatStartX && x >= ghatEndX && Math.abs(z) <= 18) {
       const t = (ghatStartX - x) / (ghatStartX - ghatEndX);
       return 0.12 + t * ghatH;
     }

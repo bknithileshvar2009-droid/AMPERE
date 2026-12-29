@@ -1,5 +1,5 @@
-import { Fuel, Shield } from 'lucide-react';
-import { VehicleMode } from '../game/types';
+import { Fuel, Power, Shield } from 'lucide-react';
+import { FuelType, VehicleMode } from '../game/types';
 
 interface SpeedClusterProps {
   speedKmh: number;
@@ -13,6 +13,10 @@ interface SpeedClusterProps {
   mode: VehicleMode;
   boostActive: boolean;
   compact?: boolean;
+  engineOn?: boolean;
+  vehicleName?: string;
+  fuelType?: FuelType;
+  fuelEmpty?: boolean;
 }
 
 export function SpeedCluster({
@@ -27,6 +31,10 @@ export function SpeedCluster({
   mode,
   boostActive,
   compact = false,
+  engineOn = true,
+  vehicleName,
+  fuelType = 'petrol',
+  fuelEmpty = false,
 }: SpeedClusterProps) {
   const maxGauge = 280;
   const ratio = Math.min(1, speedKmh / maxGauge);
@@ -44,7 +52,7 @@ export function SpeedCluster({
 
   const fuelColor = isRefueling
     ? '#34d399'
-    : lowFuelWarning
+    : fuelEmpty || lowFuelWarning
     ? '#ef4444'
     : '#f59e0b';
 
@@ -54,7 +62,7 @@ export function SpeedCluster({
         className="flex flex-col gap-1.5 px-3 py-2 rounded-xl border border-white/15"
         style={{ backgroundColor: 'rgba(8, 12, 20, 0.84)' }}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <div className="flex items-baseline gap-1">
             <span className="font-display text-lg font-bold text-white tabular-nums">
               {speedKmh}
@@ -69,6 +77,16 @@ export function SpeedCluster({
             <span className="text-[10px] text-slate-400">m</span>
           </div>
           <div className="h-4 w-px bg-white/15" />
+          <span
+            className={`flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded ${
+              engineOn
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-rose-500/20 text-rose-300'
+            }`}
+          >
+            <Power className="w-2.5 h-2.5" />
+            {engineOn ? 'ON' : 'OFF'}
+          </span>
           <span
             className="font-display text-[10px] font-semibold tracking-wider"
             style={{ color: accent }}
@@ -89,18 +107,48 @@ export function SpeedCluster({
             className="font-display text-[10px] font-semibold tabular-nums whitespace-nowrap"
             style={{ color: fuelColor }}
           >
-            {Math.round(fuelL)}L · {fuelPct}%
+            {fuelL.toFixed(1)}/{fuelCapacityL}L · {fuelPct}%
           </span>
         </div>
+
+        {(fuelEmpty || lowFuelWarning) && (
+          <div className="text-[9px] font-bold uppercase tracking-wider text-rose-300">
+            {fuelEmpty ? 'EMPTY FUEL — ENGINE STOPPED' : `LOW FUEL (<20%) · ${fuelType.toUpperCase()}`}
+          </div>
+        )}
       </div>
     );
   }
 
   return (
     <div
-      className="flex flex-col gap-2.5 p-3.5 rounded-2xl border border-white/15 min-w-[238px]"
+      className="flex flex-col gap-2.5 p-3.5 rounded-2xl border border-white/15 min-w-[248px]"
       style={{ backgroundColor: 'rgba(8, 12, 20, 0.84)' }}
     >
+      {/* Vehicle Header + Engine Indicator */}
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold text-white truncate">
+            {vehicleName ?? 'Aether S9 Flying Car'}
+          </div>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">
+              {fuelType}
+            </span>
+          </div>
+        </div>
+        <span
+          className={`flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md border shrink-0 ${
+            engineOn
+              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+              : 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+          }`}
+        >
+          <Power className="w-3 h-3" />
+          {engineOn ? 'ENG ON' : 'ENG OFF'}
+        </span>
+      </div>
+
       <div className="flex items-center gap-3">
         <div className="relative w-[88px] h-[64px] shrink-0">
           <svg width="88" height="64" viewBox="0 0 88 64">
@@ -159,13 +207,13 @@ export function SpeedCluster({
           <div className="flex items-center justify-between text-[11px] mb-1">
             <span className="flex items-center gap-1 text-slate-200 font-medium">
               <Fuel className="w-3.5 h-3.5" style={{ color: fuelColor }} />
-              Fuel
+              Fuel ({fuelType.toUpperCase()})
             </span>
             <span
               className="font-display font-semibold tabular-nums"
               style={{ color: fuelColor }}
             >
-              {Math.round(fuelL)} / {fuelCapacityL} L · {fuelPct}%
+              {fuelL.toFixed(1)} / {fuelCapacityL} L · {fuelPct}%
             </span>
           </div>
           <div className="h-2 rounded-full bg-white/10 overflow-hidden">
@@ -177,6 +225,11 @@ export function SpeedCluster({
               }}
             />
           </div>
+          {(fuelEmpty || lowFuelWarning) && (
+            <div className="mt-1 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+              {fuelEmpty ? 'EMPTY FUEL — ENGINE STOPPED' : 'LOW FUEL WARNING (<20%)'}
+            </div>
+          )}
         </div>
 
         <div>

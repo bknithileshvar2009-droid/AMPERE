@@ -35,11 +35,17 @@ import {
   REACTION_LIBRARY,
   RESTAURANT_LISTINGS,
   SHOP_CATALOG_INR,
+  VEHICLE_SPECS,
   WORLD_TRANSIT_MARKERS,
 } from './lifeSimData';
 import { createCheckpointVisual, CheckpointVisual, MISSIONS } from './missions';
 import { MusicManager } from './music';
 import { createNpcSystem, NpcSystem } from './npcs';
+import {
+  AttendantInfo,
+  createPetrolBunkSystem,
+  PetrolBunkSystem,
+} from './petrolBunkSystem';
 import { getSpeechSupport, speakNpcLine, stopSpeech, tryPlayDialogueMp3 } from './speech';
 import { clearSaveData, loadSaveData, persistSaveData } from './storage';
 import { createTextureLibrary, TextureLibrary } from './textures';
@@ -50,15 +56,17 @@ import {
   AppLanguage,
   BusinessDef,
   CameraMode,
+  CompletedJobRecord,
   ControlState,
   EventThemeId,
   ExploreSiteDef,
-  FUEL_CAPACITY_L,
+  FuelType,
   GamePhase,
   GpsWaypoint,
   GraphicsQuality,
   HudSnapshot,
   JobDef,
+  JobOfferState,
   LOW_FUEL_PCT,
   MapMarker,
   MeetupTask,
@@ -75,6 +83,7 @@ import {
   UPGRADE_COSTS,
   VehicleCustomization,
   VehicleMode,
+  VehicleSpec,
   WeatherMode,
 } from './types';
 import { createPlayerVehicle, PlayerVehicleRig } from './vehicle';
@@ -132,6 +141,7 @@ export class SkylineEngine {
   private npcs!: NpcSystem;
   private animals!: AnimalSystem;
   private glbProps: GlbWorldPropsSystem | null = null;
+  private petrolBunks: PetrolBunkSystem | null = null;
   private playerRig!: PlayerVehicleRig;
   private checkpointVisual!: CheckpointVisual;
   private sound = new SoundEngine();
@@ -247,6 +257,38 @@ export class SkylineEngine {
   private activeExploreSite: ExploreSiteDef | null = null;
   private nearBell = false;
   private nearSanctum = false;
+
+  // Repaired Vehicle, Engine, Door, Fuel Bunk & Job System State
+  private engineOn = true;
+  private doorState: 'closed' | 'opening' | 'open' | 'closing' = 'closed';
+  private doorSide: 'left' | 'right' = 'left';
+  private doorAnimTimer = 0;
+  private doorAngle = 0;
+  private doorTransitionBusy = false;
+  private pendingDoorAction: 'exit' | 'enter' | null = null;
+  private pendingExitSpawn: THREE.Vector3 | null = null;
+  private pendingExitYaw = 0;
+  private fuelPanelOpen = false;
+  private fuelTxBusy = false;
+  private nearFuelPump = false;
+  private nearVehicleToEnter = false;
+  private jobOffer: JobOfferState | null = null;
+  private jobMenuOpen = false;
+  private nearAtm = false;
+  private nearHouseEntrance = false;
+  private refuelStage: 'idle' | 'nozzle_pickup' | 'nozzle_inserted' | 'pumping' | 'returning_nozzle' | 'payment' | 'done' = 'idle';
+  private liveRefuelLitres = 0;
+  private liveRefuelCostInr = 0;
+  private liveRefuelFuelType: FuelType = 'petrol';
+  private refuelTargetCapL = 0;
+  private refuelStageTimer = 0;
+  private nearAttendant: AttendantInfo | null = null;
+  private devotionalMode = false;
+  private pambaVehicleStopCooldown = 0;
+  private mapToggleCb: (() => void) | null = null;
+  private autoSaveAccum = 0;
+  private readonly petrolPricePerL = 102.63;
+  private readonly dieselPricePerL = 94.24;
 
   // Input state
   private keys = new Set<string>();
@@ -423,7 +465,39 @@ export class SkylineEngine {
     if (this.disposed) return;
 
     this.playerRig = createPlayerVehicle(this.textures, this.save.vehicle, this.isSoftwareGl);
+    // Restore persisted car position, walking state, fuel, engine & active job
+    if (this.save.savedCarPos) {
+      this.carPos.set(
+        this.save.savedCarPos.x,
+        Math.max(0.06, this.save.savedCarPos.y),
+        this.save.savedCarPos.z
+      );
+      this.carYaw = this.save.savedCarPos.yaw;
+    }
+    const spec = this.getActiveVehicleSpec();
+    const savedFuel = this.save.vehicleFuels?.[spec.id];
+    if (typeof savedFuel === 'number' && Number.isFinite(savedFuel)) {
+      this.setActiveFuel(savedFuel);
+    } else {
+      this.setActiveFuel(Math.min(spec.tankCapacityL, Math.max(0, this.save.fuelL || spec.tankCapacityL * 0.75)));
+    }
+    this.integrity = Math.max(0, Math.min(100, this.save.vehicleConditions?.[spec.id] ?? 100));
+    this.save.engineDead = this.integrity <= 0;
+    this.engineOn = Boolean(this.save.engineOn) && this.save.fuelL > 0.05 && !this.save.engineDead;
+    if (this.save.savedIsWalking && this.save.savedPlayerPos) {
+      this.isWalking = true;
+      this.walkerPos.set(
+        this.save.savedPlayerPos.x,
+        Math.max(0.06, this.save.savedPlayerPos.y),
+        this.save.savedPlayerPos.z
+      );
+      this.walkerYaw = this.save.savedPlayerPos.yaw;
+    }
+    if (this.save.savedActiveJob) {
+      this.activeJob = { ...this.save.savedActiveJob };
+    }
     this.playerRig.root.position.copy(this.carPos);
+    this.playerRig.root.rotation.y = this.carYaw;
     this.scene.add(this.playerRig.root);
 
     // Asynchronously load real .glb flying-car shell from GitHub CDN (graceful procedural fallback)
@@ -524,6 +598,11 @@ export class SkylineEngine {
     this.npcs = createNpcSystem(this.scene, this.city);
     this.animals = createAnimalSystem(this.scene, this.city);
     this.glbProps = createGlbWorldProps(this.scene, this.isSoftwareGl);
+    this.petrolBunks = createPetrolBunkSystem(
+      this.scene,
+      this.city.fuelStationMounts,
+      this.isSoftwareGl
+    );
     this.police.totalFines = this.save.finesOwed;
     this.applyRendererTuning();
     this.notifyMapMarkers();
@@ -674,6 +753,26 @@ export class SkylineEngine {
     }
 
     if (code === 'Escape' || code === 'KeyP') {
+      if (this.fuelPanelOpen) {
+        this.closeFuelPanel();
+        return;
+      }
+      if (this.jobMenuOpen) {
+        this.closeJobMenu();
+        return;
+      }
+      if (this.jobOffer) {
+        this.declineJob();
+        return;
+      }
+      if (this.openBusiness) {
+        this.closeBusinessPanel();
+        return;
+      }
+      if (this.activeNpc) {
+        this.closeNpcDialog();
+        return;
+      }
       if (this.phase === 'playing') this.setPhase('paused');
       else if (this.phase === 'paused' || this.phase === 'garage') this.setPhase('playing');
       return;
@@ -681,22 +780,23 @@ export class SkylineEngine {
 
     if (this.phase !== 'playing') return;
 
-    if (code === 'KeyF' && !this.isWalking) this.cycleMode();
+    if (code === 'KeyF' && !this.isWalking) this.toggleEngine();
+    if (code === 'KeyV') {
+      if (!this.isWalking) this.cycleMode();
+      else if (this.activeExploreSite) this.toggleExploreSite();
+    }
     if (code === 'KeyT' && !this.isWalking) this.triggerTakeOff();
     if (code === 'KeyL' && !this.isWalking) this.triggerLand();
     if (code === 'KeyC' && !this.isWalking) this.toggleCamera();
     if (code === 'KeyG' && !this.isWalking) this.openGarage();
-    if (code === 'KeyM') this.toggleMute();
-    if (code === 'KeyH') this.honkHorn();
-    if (code === 'KeyV') this.toggleExploreSite();
+    if (code === 'KeyM') {
+      if (this.mapToggleCb) this.mapToggleCb();
+    }
+    if (code === 'KeyJ') this.toggleJobMenu();
+    if (code === 'KeyH' && !this.isWalking) this.honkHorn();
     if (code === 'KeyB' && this.nearBell) this.ringTempleBell();
     if (code === 'KeyE') {
-      if (this.nearNpc) this.interactWithNearestNpc();
-      else if (this.nearStationId && !this.isWalking) this.toggleRefuel();
-      else if (this.nearBusiness && !this.isWalking) this.openBusinessPanel();
-      else if (this.nearBell) this.ringTempleBell();
-      else if (this.nearExploreSite && !this.isWalking) this.toggleExploreSite();
-      else if (this.nearJobMarker && !this.activeJob) this.startJob(this.nearJobMarker.id);
+      this.performContextInteract();
     }
     if (code === 'KeyR' && this.isWrecked) this.repairAndResetVehicle();
   }
@@ -829,6 +929,7 @@ export class SkylineEngine {
     if (this.hitPoliceCooldown > 0) this.hitPoliceCooldown -= dt;
     if (this.impactCooldown > 0) this.impactCooldown -= dt;
     if (this.sabarimalaiGateToastCooldown > 0) this.sabarimalaiGateToastCooldown -= dt;
+    if (this.pambaVehicleStopCooldown > 0) this.pambaVehicleStopCooldown -= dt;
 
     let simDt = dt;
     if (this.hitstopTimer > 0) {
@@ -892,6 +993,8 @@ export class SkylineEngine {
 
     this.city.update(dt, this.elapsedTime, nightFactor, wetFactor, _focusPos);
     this.glbProps?.update(dt, this.elapsedTime);
+    this.updateRefuelSequence(dt);
+    this.petrolBunks?.update(dt, this.elapsedTime, nightFactor);
     this.checkpointVisual.update(this.elapsedTime);
     if (this.waypointBeacon) {
       this.waypointBeacon.visible = Boolean(this.save.activeWaypoint);
@@ -1040,8 +1143,19 @@ export class SkylineEngine {
       this.emitHud();
     }
 
+    if (this.phase === 'playing') {
+      this.updateDoorAnimation(dt);
+      this.autoSaveAccum += dt;
+      if (this.autoSaveAccum >= 8.0) {
+        this.autoSaveAccum = 0;
+        this.syncPersistentRuntimeState();
+        persistSaveData(this.save);
+      }
+    }
+
     if (this.phase === 'playing' && now - this.lastSaveTime > 10000) {
       this.lastSaveTime = now;
+      this.syncPersistentRuntimeState();
       persistSaveData(this.save);
     }
 
@@ -1088,15 +1202,15 @@ export class SkylineEngine {
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.8);
 
-    // On-Foot Walking Mode inside explorable temples & markets!
+    // On-Foot Free-Roam Walking Mode (works anywhere in the city + temples/markets!)
     if (this.isWalking) {
       this.carVel.set(0, 0, 0);
       this.walkerMesh.visible = true;
       const turnRate = 2.4;
       this.walkerYaw += this.control.steer * turnRate * dt;
       const fwd = this.control.throttle - this.control.brake;
-      const walkSpeed = 6.2;
-      if (Math.abs(fwd) > 0.05) {
+      const walkSpeed = this.devotionalMode ? 4.2 : 6.2;
+      if (Math.abs(fwd) > 0.05 && !this.fuelPanelOpen && !this.jobMenuOpen) {
         const dx = -Math.sin(this.walkerYaw) * fwd * walkSpeed * dt;
         const dz = -Math.cos(this.walkerYaw) * fwd * walkSpeed * dt;
         let nx = this.walkerPos.x + dx;
@@ -1104,12 +1218,18 @@ export class SkylineEngine {
         if (this.activeExploreSite) {
           const ox = nx - this.activeExploreSite.walkSpawnX;
           const oz = nz - this.activeExploreSite.walkSpawnZ;
-          const maxR = 40;
+          const maxR =
+            this.activeExploreSite.id === 'pamba_ghat' || this.activeExploreSite.id === 'sabarimala'
+              ? 240
+              : 44;
           const d = Math.hypot(ox, oz);
           if (d > maxR) {
             nx = this.activeExploreSite.walkSpawnX + (ox / d) * maxR;
             nz = this.activeExploreSite.walkSpawnZ + (oz / d) * maxR;
           }
+        } else {
+          nx = THREE.MathUtils.clamp(nx, -CITY_LIMIT + 10, CITY_LIMIT - 10);
+          nz = THREE.MathUtils.clamp(nz, -CITY_LIMIT + 10, CITY_LIMIT - 10);
         }
         // Lightweight pillar/wall collision for walking avatar
         let blocked = false;
@@ -1126,6 +1246,7 @@ export class SkylineEngine {
           this.walkerPos.x = nx;
           this.walkerPos.z = nz;
         }
+        this.walkerPos.y = this.city.getGroundHeight(this.walkerPos.x, this.walkerPos.z, this.walkerPos.y + 1.0);
         const stride = Math.sin(this.elapsedTime * 9.5) * 0.52;
         this.walkerLeftLeg.rotation.x = stride;
         this.walkerRightLeg.rotation.x = -stride;
@@ -1137,7 +1258,64 @@ export class SkylineEngine {
       this.walkerMesh.position.copy(this.walkerPos);
       this.walkerMesh.rotation.y = this.walkerYaw;
 
+      // Update vehicle re-entry proximity
+      const distToCar = Math.hypot(this.walkerPos.x - this.carPos.x, this.walkerPos.z - this.carPos.z);
+      this.nearVehicleToEnter = distToCar < 5.8 && Math.abs(this.walkerPos.y - this.carPos.y) < 3.0;
+
+      // Update fuel station & dispenser proximity while walking
+      let walkStation: typeof this.city.fuelStations[number] | null = null;
+      let closestWalkFuel = Infinity;
+      for (const st of this.city.fuelStations) {
+        const d = Math.hypot(this.walkerPos.x - st.x, this.walkerPos.z - st.z);
+        if (d < closestWalkFuel) closestWalkFuel = d;
+        if (d <= st.radius + 3.5 && Math.abs(this.walkerPos.y - st.y) <= 3.0) {
+          walkStation = st;
+        }
+      }
+      this.nearestFuelDist = Number.isFinite(closestWalkFuel) ? Math.round(closestWalkFuel) : null;
+      if (walkStation) {
+        this.nearStationId = walkStation.id;
+        this.nearStationName = walkStation.name;
+        this.nearStationPrice = this.getActiveVehicleSpec().fuelType === 'diesel' ? this.dieselPricePerL : this.petrolPricePerL;
+        this.nearFuelPump = true;
+      } else {
+        this.nearStationId = null;
+        this.nearStationName = null;
+        this.nearFuelPump = false;
+        if (this.fuelPanelOpen && !this.fuelTxBusy) this.fuelPanelOpen = false;
+      }
+
+      // Nearby business, ATM, house entrance, job marker, and NPC checks on foot
+      let walkBiz: BusinessDef | null = null;
+      for (const b of this.city.businesses) {
+        const d = Math.hypot(this.walkerPos.x - b.x, this.walkerPos.z - b.z);
+        if (d <= Math.max(12, b.radius * 0.85) && Math.abs(this.walkerPos.y - b.y) <= 4.0) {
+          walkBiz = b;
+          break;
+        }
+      }
+      this.nearBusiness = walkBiz;
+      this.nearAtm = Boolean(walkBiz && /bank|atm/i.test(`${walkBiz.type} ${walkBiz.name}`));
+      this.nearHouseEntrance = HOUSE_PROPERTIES.some(
+        (h) => Math.hypot(this.walkerPos.x - h.x, this.walkerPos.z - h.z) < 16
+      );
+
+      let walkJob: JobDef | null = null;
+      if (!this.activeJob) {
+        for (const jb of JOBS_CATALOG) {
+          if (Math.hypot(this.walkerPos.x - jb.pickupX, this.walkerPos.z - jb.pickupZ) < 18) {
+            walkJob = jb;
+            break;
+          }
+        }
+      }
+      this.nearJobMarker = walkJob;
+      this.updateActiveJob(dt);
+
       this.nearNpc = this.npcs ? this.npcs.getNearestInteractable(this.walkerPos, 9) : null;
+      this.nearAttendant = this.petrolBunks
+        ? this.petrolBunks.getNearestAttendant(this.walkerPos, 15)
+        : null;
       if (this.activeNpc && (!this.nearNpc || this.nearNpc.id !== this.activeNpc.profile.id)) {
         if (Math.abs(fwd) > 0.2) this.activeNpc = null;
       }
@@ -1162,6 +1340,8 @@ export class SkylineEngine {
       return;
     }
     if (this.walkerMesh) this.walkerMesh.visible = false;
+    this.nearVehicleToEnter = false;
+    this.nearFuelPump = false;
     this.nearBell = false;
     this.nearSanctum = false;
 
@@ -1248,45 +1428,86 @@ export class SkylineEngine {
     const fwdSpeed = this.carVel.dot(_forward);
     const latSpeed = this.carVel.dot(_right);
 
+    const vehicleSpec = this.getActiveVehicleSpec();
     const hasFuel = this.save.fuelL > 0.05;
-    const boosting = this.control.boost && hasFuel;
+    const canPowerDrive = this.engineOn && hasFuel && !this.save.engineDead && this.integrity > 0;
+    const boosting = this.control.boost && canPowerDrive;
 
-    // Continuous Fuel Consumption Model (600L max tank)
-    if (!this.isRefueling && hasFuel) {
-      let burnRate = 0.02; // gentle idle
+    // Auto takeoff blocked if engine off or fuel empty!
+    if (this.isAutoTakingOff && (!this.engineOn || !hasFuel)) {
+      this.isAutoTakingOff = false;
+      this.mode = 'drive';
+      this.targetMode = 'drive';
+      this.showBanner(!hasFuel ? 'EMPTY FUEL · Refuel to Take Off' : 'Start Engine (F) to Take Off');
+    }
+
+    // Pressing LIFT / Ascend while grounded smoothly initiates takeoff if engine ON & fuel remains
+    if (
+      this.mode === 'drive' &&
+      !this.isAutoTakingOff &&
+      this.control.altitudeInput > 0.5 &&
+      canPowerDrive &&
+      vehicleSpec.canFly
+    ) {
+      this.mode = 'hover';
+      this.targetMode = 'hover';
+      this.carVel.y = 6.5;
+      this.sound.playModeSwitch('hover');
+    }
+
+    // Continuous Per-Vehicle Fuel Consumption (ONLY decreases when engine is ON!)
+    if (!this.isRefueling && this.engineOn && hasFuel) {
+      let burnRate = vehicleSpec.idleBurnPerSec;
       if (this.mode === 'drive') {
-        burnRate = 0.02 + this.control.throttle * 1.55 + Math.abs(fwdSpeed) * 0.018;
+        const speedNorm = Math.min(1, Math.abs(fwdSpeed) / 38);
+        burnRate =
+          vehicleSpec.idleBurnPerSec +
+          this.control.throttle * vehicleSpec.driveBurnPerSec +
+          speedNorm * vehicleSpec.driveBurnPerSec * 0.45;
       } else if (this.mode === 'hover') {
-        burnRate = 2.4 + this.control.throttle * 1.2 + Math.abs(this.control.altitudeInput) * 1.1;
+        burnRate =
+          vehicleSpec.driveBurnPerSec * 1.45 +
+          this.control.throttle * 0.14 +
+          Math.abs(this.control.altitudeInput) * 0.08;
       } else {
-        burnRate = 3.6 + this.control.throttle * 2.2 + Math.abs(this.control.altitudeInput) * 0.9;
+        burnRate =
+          vehicleSpec.driveBurnPerSec * 1.9 +
+          this.control.throttle * 0.22 +
+          Math.abs(this.control.altitudeInput) * 0.06;
       }
-      if (boosting) burnRate += 4.5;
-      this.save.fuelL = Math.max(0, this.save.fuelL - burnRate * fuelEff * dt);
+      if (boosting) burnRate += vehicleSpec.driveBurnPerSec * 0.9;
+      this.setActiveFuel(this.save.fuelL - burnRate * fuelEff * dt);
     }
 
-    // Smooth auto-descent if fuel runs completely dry mid-air
-    if (this.save.fuelL <= 0.05 && this.mode !== 'drive') {
-      const groundY = this.city.getGroundHeight(this.carPos.x, this.carPos.z, this.carPos.y);
-      if (this.carPos.y - groundY > 0.6) {
-        this.carVel.y = Math.min(this.carVel.y, -7.5);
-        this.mode = 'hover';
-        this.targetMode = 'hover';
-      } else {
-        this.mode = 'drive';
-        this.targetMode = 'drive';
-        this.carVel.y = 0;
-        this.showBanner('Fuel Empty · Reach Nearest Fuel Station');
+    // Stop engine and auto-descend if fuel reaches zero
+    if (this.save.fuelL <= 0.05) {
+      if (this.engineOn) {
+        this.engineOn = false;
+        this.save.engineOn = false;
+        this.showBanner('EMPTY FUEL · Engine Stopped! Exit (E) or Call Fuel Delivery.');
+        persistSaveData(this.save);
+      }
+      if (this.mode !== 'drive') {
+        const groundY = this.city.getGroundHeight(this.carPos.x, this.carPos.z, this.carPos.y);
+        if (this.carPos.y - groundY > 0.6) {
+          this.carVel.y = Math.min(this.carVel.y, -7.5);
+          this.mode = 'hover';
+          this.targetMode = 'hover';
+        } else {
+          this.mode = 'drive';
+          this.targetMode = 'drive';
+          this.carVel.y = 0;
+        }
       }
     }
 
-    // Single chime when crossing below 15% fuel reserve
-    const fuelPctNow = (this.save.fuelL / FUEL_CAPACITY_L) * 100;
-    if (fuelPctNow < 15 && !this.lowFuelWarned) {
+    // Single chime when crossing below 20% fuel reserve
+    const fuelPctNow = (this.save.fuelL / vehicleSpec.tankCapacityL) * 100;
+    if (fuelPctNow < 20 && !this.lowFuelWarned) {
       this.lowFuelWarned = true;
       this.sound.playRadioBeep();
-      this.showBanner('Low Fuel Reserve (<15%) · Visit Pump or Order Petrol Can');
-    } else if (fuelPctNow >= 20) {
+      this.showBanner(`LOW FUEL (${Math.round(fuelPctNow)}%) · Visit a Petrol Bunk (${vehicleSpec.fuelType.toUpperCase()})`);
+    } else if (fuelPctNow >= 25) {
       this.lowFuelWarned = false;
     }
 
@@ -1294,27 +1515,31 @@ export class SkylineEngine {
       // Engine breakdown (0%) stalls completely; <30% cuts top speed by 25%; flat tire pulls steering slightly
       const engineDead = Boolean(this.save.engineDead || this.integrity <= 0);
       const dmgCap = this.integrity < 30 ? 0.75 : 1.0;
-      const fuelCapScale = hasFuel ? 1.0 : 0.0;
+      const fuelCapScale = canPowerDrive ? 1.0 : 0.0;
       const floodCap = this.floodedRoadNow ? 0.62 : 1.0;
-      const maxSpeed = engineDead ? 0 : 48 * speedBonus * (boosting ? 1.28 : 1.0) * dmgCap * floodCap * (hasFuel ? 1.0 : 0.14);
-      const accelForce = engineDead ? 0 : (boosting ? 34 : 24) * speedBonus * fuelCapScale * dmgCap;
-      const netDrive = this.isRefueling || engineDead ? 0 : this.control.throttle;
-      const netBrake = this.isRefueling || engineDead ? 1 : this.control.brake;
+      const specSpeedCap = vehicleSpec.topSpeedKmh / 3.6;
+      const maxSpeed = engineDead || !this.engineOn ? 0 : Math.min(specSpeedCap, 48 * speedBonus) * (boosting ? 1.28 : 1.0) * dmgCap * floodCap * (hasFuel ? 1.0 : 0.0);
+      const accelForce = engineDead || !this.engineOn ? 0 : (boosting ? 34 : 24) * speedBonus * fuelCapScale * dmgCap;
+      const netDrive = this.isRefueling || this.fuelPanelOpen || engineDead || !this.engineOn ? 0 : this.control.throttle;
+      const netBrake = this.isRefueling || this.fuelPanelOpen || engineDead ? 1 : this.control.brake;
 
       const handbraking = Boolean(this.control.handbrake);
       let nextFwd = fwdSpeed;
       if (handbraking) {
         nextFwd = THREE.MathUtils.damp(nextFwd, 0, 5.2, dt);
-      } else if (netDrive > 0.01 && hasFuel) {
+      } else if (netDrive > 0.01 && canPowerDrive) {
         nextFwd += netDrive * accelForce * dt;
       } else if (netBrake > 0.01) {
         if (fwdSpeed > 1.5) nextFwd -= netBrake * 38 * dt;
-        else nextFwd -= netBrake * (hasFuel && !engineDead ? 15 : 8) * dt;
+        else nextFwd -= netBrake * (canPowerDrive ? 15 : 0) * dt;
       } else {
-        // Empty tank sputters & coasts to a stop cleanly (no instant freeze)
-        nextFwd = THREE.MathUtils.damp(nextFwd, 0, hasFuel ? 1.35 : 0.75, dt);
+        // Engine OFF or empty tank coasts gently to a stop (no instant freeze)
+        nextFwd = THREE.MathUtils.damp(nextFwd, 0, canPowerDrive ? 1.35 : 0.85, dt);
       }
-      nextFwd = THREE.MathUtils.clamp(nextFwd, engineDead ? 0 : -18, maxSpeed);
+      nextFwd = THREE.MathUtils.clamp(nextFwd, canPowerDrive ? -18 : 0, Math.max(Math.abs(nextFwd), maxSpeed));
+      if (!canPowerDrive && nextFwd > 0) {
+        nextFwd = Math.max(0, THREE.MathUtils.damp(nextFwd, 0, 0.9, dt));
+      }
 
       const turnDir = nextFwd >= -0.2 ? 1 : -1;
       const turnFactor = Math.min(1, Math.abs(nextFwd) / 7.5);
@@ -1525,6 +1750,22 @@ export class SkylineEngine {
       }
     }
 
+    // Sabarimalai Pilgrimage Travel Rule: Normal road vehicles stop at Pamba Base (x = -414) -> continue on foot!
+    if (this.mode === 'drive' && this.carPos.x < -414 && this.carPos.y < 10 && Math.abs(this.carPos.z) < 58) {
+      this.carPos.x = -414;
+      this.carVel.x = Math.max(0.5, this.carVel.x);
+      if (this.pambaVehicleStopCooldown <= 0) {
+        this.pambaVehicleStopCooldown = 5.5;
+        this.showReactionToast(
+          'Pamba Checkpost',
+          'Vehicles stop at Pamba Base! Exit (E) & walk via Neelimala to Sannidhanam.',
+          'வாகனங்கள் பம்பா வரை மட்டுமே! இறங்கி (E) நடந்து செல்லுங்கள்.',
+          true
+        );
+        this.showBanner('Vehicles end at Pamba Base · Press E to exit & walk the pilgrimage trail');
+      }
+    }
+
     // Sabarimalai 18-Step Base Gate Check (Requires Black Mala + Irumudi from Alagar Kovil)
     const distSabGate = Math.hypot(this.carPos.x - -525, this.carPos.z - 0);
     if (distSabGate < 18 && this.carPos.x < -515) {
@@ -1582,7 +1823,7 @@ export class SkylineEngine {
       }
     }
 
-    // Check Fuel Stations proximity & animate refueling!
+    // Check Fuel Stations proximity (manual pump interaction workflow enforced!)
     let foundStation: typeof this.city.fuelStations[number] | null = null;
     let closestDist = Infinity;
     for (const st of this.city.fuelStations) {
@@ -1597,15 +1838,19 @@ export class SkylineEngine {
     if (foundStation) {
       this.nearStationId = foundStation.id;
       this.nearStationName = foundStation.name;
-      this.nearStationPrice = foundStation.pricePerL;
-
+      this.nearStationPrice =
+        vehicleSpec.fuelType === 'diesel' ? this.dieselPricePerL : this.petrolPricePerL;
+      // Legacy continuous refuel stops cleanly if engine gets turned on
+      if (this.isRefueling && this.engineOn) {
+        this.isRefueling = false;
+      }
       if (this.isRefueling) {
-        const flowRate = 55; // Litres per second animated filling
-        const deltaL = Math.min(flowRate * dt, FUEL_CAPACITY_L - this.save.fuelL);
+        const flowRate = 18;
+        const deltaL = Math.min(flowRate * dt, vehicleSpec.tankCapacityL - this.save.fuelL);
         if (deltaL > 0) {
-          const cost = deltaL * foundStation.pricePerL;
+          const cost = deltaL * this.nearStationPrice;
           if (this.save.credits >= cost) {
-            this.save.fuelL += deltaL;
+            this.setActiveFuel(this.save.fuelL + deltaL);
             this.save.credits = Math.max(0, this.save.credits - cost);
           } else {
             this.isRefueling = false;
@@ -1613,13 +1858,13 @@ export class SkylineEngine {
             persistSaveData(this.save);
           }
         }
-        if (this.save.fuelL >= FUEL_CAPACITY_L - 0.1) {
-          this.save.fuelL = FUEL_CAPACITY_L;
+        if (this.save.fuelL >= vehicleSpec.tankCapacityL - 0.1) {
+          this.setActiveFuel(vehicleSpec.tankCapacityL);
           this.isRefueling = false;
           this.fullTankNotice = true;
           this.fullTankTimer = 3.5;
           this.sound.playCheckpoint(true);
-          this.showBanner('Tank Full · 600 / 600 L');
+          this.showBanner(`Tank Full · ${vehicleSpec.tankCapacityL} / ${vehicleSpec.tankCapacityL} L`);
           persistSaveData(this.save);
         }
       }
@@ -1629,8 +1874,17 @@ export class SkylineEngine {
       this.isRefueling = false;
     }
 
-    // Keep auxiliary battery tied gently to health/fuel for legacy displays
-    this.battery = Math.round((this.save.fuelL / FUEL_CAPACITY_L) * 100);
+    // Keep auxiliary battery percentage synced with active vehicle's tank ratio
+    this.battery = Math.round((this.save.fuelL / vehicleSpec.tankCapacityL) * 100);
+    this.nearAtm = Boolean(
+      this.nearBusiness && /bank|atm/i.test(`${this.nearBusiness.type} ${this.nearBusiness.name}`)
+    );
+    this.nearHouseEntrance = HOUSE_PROPERTIES.some(
+      (h) => Math.hypot(this.carPos.x - h.x, this.carPos.z - h.z) < 20
+    );
+    this.nearAttendant = this.petrolBunks
+      ? this.petrolBunks.getNearestAttendant(this.carPos, 18)
+      : null;
 
     // Discover landmarks (including Tamil Nadu & Kerala heritage sites!)
     for (const lm of this.city.landmarks) {
@@ -2172,14 +2426,19 @@ export class SkylineEngine {
       ? Math.round(Math.hypot(this.carPos.x - cp.x, this.carPos.y - cp.y, this.carPos.z - cp.z))
       : null;
 
+    const activeVehicle = this.getActiveVehicleSpec();
+    const ownedVehicles = VEHICLE_SPECS.filter((v) => this.save.ownedVehicleIds.includes(v.id));
     const fuelL = Math.round(this.save.fuelL * 10) / 10;
-    const fuelPct = Math.round((this.save.fuelL / FUEL_CAPACITY_L) * 100);
+    const fuelPct = Math.round((this.save.fuelL / activeVehicle.tankCapacityL) * 100);
     const speedKmh = Math.round(this.carVel.length() * 3.6);
     const canRefuel =
       this.nearStationId !== null &&
       speedKmh <= 12 &&
-      this.save.fuelL < FUEL_CAPACITY_L - 0.5 &&
+      !this.engineOn &&
+      this.save.fuelL < activeVehicle.tankCapacityL - 0.2 &&
       this.mode === 'drive';
+
+    const interactPrompt = this.computeInteractPrompt(speedKmh);
 
     const waypointDistM = this.save.activeWaypoint
       ? Math.round(
@@ -2205,9 +2464,9 @@ export class SkylineEngine {
       speedKmh,
       altitudeM: Math.max(0, Math.round(this.carPos.y - 0.06)),
       fuelL,
-      fuelCapacityL: FUEL_CAPACITY_L,
+      fuelCapacityL: activeVehicle.tankCapacityL,
       fuelPct,
-      lowFuelWarning: fuelPct <= LOW_FUEL_PCT,
+      lowFuelWarning: fuelPct < 20,
       fuelEmpty: this.save.fuelL <= 0.05,
       nearStationId: this.nearStationId,
       nearStationName: this.nearStationName,
@@ -2360,7 +2619,63 @@ export class SkylineEngine {
           ? [{ id: 'rally_block', label: 'Rally Crowd Block', x: 0, z: 476, radius: 55, kind: 'rally' as const }]
           : []),
       ],
+      activeVehicle,
+      ownedVehicles,
+      vehicleFuels: { ...(this.save.vehicleFuels ?? {}) },
+      engineOn: this.engineOn,
+      doorState: this.doorState,
+      nearVehicleToEnter: this.nearVehicleToEnter,
+      nearFuelPump: this.nearFuelPump,
+      fuelPanelOpen: this.fuelPanelOpen,
+      fuelTxBusy: this.fuelTxBusy,
+      petrolPricePerL: this.petrolPricePerL,
+      dieselPricePerL: this.dieselPricePerL,
+      jobOffer: this.jobOffer ? { ...this.jobOffer } : null,
+      jobMenuOpen: this.jobMenuOpen,
+      completedJobHistory: [...(this.save.completedJobHistory ?? [])],
+      jobCooldowns: { ...(this.save.jobCooldowns ?? {}) },
+      nearAtm: this.nearAtm,
+      nearHouseEntrance: this.nearHouseEntrance,
+      petrolModelStatus: this.petrolBunks?.getLoadStatus() ?? 'loading',
+      refuelStage: this.refuelStage,
+      liveRefuelLitres: this.liveRefuelLitres,
+      liveRefuelCostInr: this.liveRefuelCostInr,
+      liveRefuelFuelType: this.liveRefuelFuelType,
+      nearAttendant: this.nearAttendant
+        ? {
+            name: this.nearAttendant.name,
+            role: this.nearAttendant.role,
+            stationName: this.nearAttendant.stationName,
+            lineEn: this.nearAttendant.lineEn,
+            lineTa: this.nearAttendant.lineTa,
+          }
+        : null,
+      pilgrimageStage: this.getPilgrimageStage(),
+      devotionalMode: this.devotionalMode,
+      interactPrompt,
     });
+  }
+
+  private getPilgrimageStage(): string | null {
+    const pos = this.isWalking ? this.walkerPos : this.carPos;
+    if (pos.x > -378 || Math.abs(pos.z) > 195) return null;
+    if (pos.x > -420) return '1/6 · Pamba Base & Ganapathy Temple';
+    if (pos.x > -455) return '2/6 · Pamba Footbridge Crossing';
+    if (pos.x > -488) return '3/6 · Neelimala Forest Climb';
+    if (pos.x > -510) return '4/6 · Appachimedu Medical Point';
+    if (pos.x > -535) return '5/6 · Saramkuthi & Nadappanthal';
+    return '6/6 · Sannidhanam · Pathinettam Padi';
+  }
+
+  public toggleDevotionalMode(): void {
+    this.devotionalMode = !this.devotionalMode;
+    if (this.devotionalMode) {
+      this.sound.playBell();
+      this.showBanner('Devotional Visit Mode Enabled · Swamiye Saranam Ayyappa');
+    } else {
+      this.showBanner('Standard Exploration Mode');
+    }
+    this.emitHud();
   }
 
   // ---- Public API ----
@@ -2390,18 +2705,7 @@ export class SkylineEngine {
   }
 
   public toggleRefuel(): void {
-    this.sound.unlock(this.save.muted);
-    if (!this.nearStationId) return;
-    if (this.isRefueling) {
-      this.isRefueling = false;
-      this.showBanner('Refuelling Stopped');
-      persistSaveData(this.save);
-    } else if (this.save.fuelL < FUEL_CAPACITY_L - 0.5 && this.carVel.length() * 3.6 <= 14) {
-      this.isRefueling = true;
-      this.fullTankNotice = false;
-      this.showBanner(`Refuelling at ${this.nearStationName}`);
-    }
-    this.emitHud();
+    this.openFuelPanel();
   }
 
   public openBusinessPanel(): void {
@@ -2522,8 +2826,8 @@ export class SkylineEngine {
       this.integrity = 100;
       this.save.hunger = Math.min(100, this.save.hunger + 20);
       this.save.stamina = 100;
-      this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 60);
-      this.businessFeedback = 'Rested well! Stamina & Hull 100%, +60L fuel added.';
+      this.setActiveFuel(this.save.fuelL + 20);
+      this.businessFeedback = 'Rested well! Stamina & Hull 100%, +20L fuel added.';
     } else if (actionId === 'accessory' || actionId === 'first_aid') {
       this.integrity = Math.min(100, this.integrity + 35);
       this.save.stamina = Math.min(100, this.save.stamina + 20);
@@ -2551,17 +2855,14 @@ export class SkylineEngine {
   public toggleExploreSite(): void {
     this.sound.unlock(this.save.muted);
     if (this.isWalking) {
-      this.isWalking = false;
       this.activeExploreSite = null;
-      this.activeNpc = null;
-      this.nearBell = false;
-      this.nearSanctum = false;
-      if (this.walkerMesh) this.walkerMesh.visible = false;
-      this.showBanner('Returned to Aether S9');
-      this.emitHud();
+      this.enterVehicle(true);
       return;
     }
-    if (!this.nearExploreSite) return;
+    if (!this.nearExploreSite) {
+      this.exitVehicle();
+      return;
+    }
     this.openBusiness = null;
     this.activeNpc = null;
     this.carVel.set(0, 0, 0);
@@ -2579,6 +2880,8 @@ export class SkylineEngine {
     } else {
       this.sound.playGreet();
     }
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
     this.showBanner(`Exploring ${this.nearExploreSite.name}`);
     this.emitHud();
   }
@@ -2602,11 +2905,25 @@ export class SkylineEngine {
 
   public interactWithNearestNpc(): void {
     this.sound.unlock(this.save.muted);
-    if (!this.nearNpc) return;
+    if (!this.nearNpc) {
+      if (this.nearAttendant) {
+        this.showReactionToast(
+          `${this.nearAttendant.name} (${this.nearAttendant.role})`,
+          this.nearAttendant.lineEn,
+          this.nearAttendant.lineTa,
+          true
+        );
+        this.sound.playGreet();
+        this.emitHud();
+      }
+      return;
+    }
     this.openBusiness = null;
     const score = this.save.friendships[this.nearNpc.id] ?? 0;
     const mem = this.npcMemories[this.nearNpc.id] ?? {};
-    const tamilGreeting = mem.greeted ? 'மீண்டும் சந்தித்ததில் மகிழ்ச்சி!' : 'வணக்கம்! நலமா இருக்கீங்களா?';
+    const tamilGreeting =
+      this.nearNpc.tamilLine ??
+      (mem.greeted ? 'மீண்டும் சந்தித்ததில் மகிழ்ச்சி!' : 'வணக்கம்! நலமா இருக்கீங்களா?');
     const speakText = this.save.language === 'ta' ? tamilGreeting : this.nearNpc.greeting;
     // Try optional custom MP3 voice clip under /assets/audio/dialogue/<id>.mp3
     if (this.save.voiceEnabled && !this.save.muted) {
@@ -2627,6 +2944,7 @@ export class SkylineEngine {
       scheduleLabel: getScheduleLabel(this.nearNpc.role, this.save.timeOfDay, this.save.language),
       lastReply: null,
       tamilLine: tamilGreeting,
+      malayalamLine: this.nearNpc.malayalamLine ?? null,
       memoryNote: formatMemoryNote(mem),
       choices: getChoicesForNpc(this.nearNpc, mem),
       negotiatedPrice: mem.bargainedPrice ?? null,
@@ -2760,9 +3078,20 @@ export class SkylineEngine {
 
   public cycleMode(): void {
     if (this.isAutoTakingOff || this.isAutoLanding) return;
+    const spec = this.getActiveVehicleSpec();
     if (this.mode === 'drive') {
-      if (this.save.fuelL <= 0.1) {
-        this.showBanner('Fuel Empty · Refuel to Fly');
+      if (!spec.canFly) {
+        this.showBanner(`${spec.name} is ground-only`);
+        this.emitHud();
+        return;
+      }
+      if (this.save.fuelL <= 0.05) {
+        this.showBanner('EMPTY FUEL · Refuel to Fly');
+        this.emitHud();
+        return;
+      }
+      if (!this.engineOn) {
+        this.showBanner('Switch ON Engine (F) before taking off');
         this.emitHud();
         return;
       }
@@ -2784,8 +3113,19 @@ export class SkylineEngine {
 
   public triggerTakeOff(): void {
     if (this.isWrecked) return;
-    if (this.save.fuelL <= 0.1) {
-      this.showBanner('Fuel Empty · Refuel at a Fuel Station');
+    const spec = this.getActiveVehicleSpec();
+    if (!spec.canFly) {
+      this.showBanner(`${spec.name} is ground-only`);
+      this.emitHud();
+      return;
+    }
+    if (this.save.fuelL <= 0.05) {
+      this.showBanner('EMPTY FUEL · Refuel at a Petrol Bunk');
+      this.emitHud();
+      return;
+    }
+    if (!this.engineOn) {
+      this.showBanner('Start Engine (F) before taking off');
       this.emitHud();
       return;
     }
@@ -3198,7 +3538,7 @@ export class SkylineEngine {
       this.triggerReaction('romance', false);
     }
     if (room.id === 'mg_exec' || room.id === 'hi_family') {
-      this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 40);
+      this.setActiveFuel(this.save.fuelL + 20);
     }
     this.save.hotelBooking = {
       hotelId: hotel.id,
@@ -3552,9 +3892,16 @@ export class SkylineEngine {
   public pourPetrolCan(): void {
     const l = this.save.petrolCanLiters ?? 0;
     if (l <= 0) return;
-    this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + l * 8);
+    const spec = this.getActiveVehicleSpec();
+    const added = Math.min(l, spec.tankCapacityL - this.save.fuelL);
+    if (added <= 0.05) {
+      this.showBanner('Tank is already full!');
+      this.emitHud();
+      return;
+    }
+    this.setActiveFuel(this.save.fuelL + added);
     this.save.petrolCanLiters = 0;
-    this.showBanner(`Poured ${l}L reserve fuel! Engine ready to restart.`);
+    this.showBanner(`Poured ${added.toFixed(1)}L reserve fuel! Press Engine (F) to restart.`);
     this.sound.playCash();
     persistSaveData(this.save);
     this.emitHud();
@@ -3563,11 +3910,13 @@ export class SkylineEngine {
   public deliverEmergencyFuel(): void {
     const cost = 350;
     const pay = Math.min(this.save.credits, cost);
+    const spec = this.getActiveVehicleSpec();
+    const added = Math.min(15, Math.max(0, spec.tankCapacityL - this.save.fuelL));
     this.save.credits = Math.max(0, this.save.credits - pay);
-    this.save.fuelL = Math.min(FUEL_CAPACITY_L, this.save.fuelL + 45);
-    this.recordTx('Emergency Fuel Delivery (45L)', -pay, 'fuel');
+    this.setActiveFuel(this.save.fuelL + added);
+    this.recordTx(`Emergency Fuel Delivery (${added.toFixed(1)}L)`, -pay, 'fuel');
     this.sound.playCash();
-    this.showBanner(`Emergency Fuel Delivered! +45L added (${formatInr(pay)})`);
+    this.showBanner(`Emergency Fuel Delivered! +${added.toFixed(1)}L added (${formatInr(pay)})`);
     persistSaveData(this.save);
     this.emitHud();
   }
@@ -3646,14 +3995,606 @@ export class SkylineEngine {
     this.emitHud();
   }
 
+  // ---- Repaired Vehicle, Engine, Door, Fuel Bunk, Context Interact & Job APIs ----
+
+  public setMapToggleHandler(cb: (() => void) | null): void {
+    this.mapToggleCb = cb;
+  }
+
+  public getActiveVehicleSpec(): VehicleSpec {
+    const found = VEHICLE_SPECS.find((v) => v.id === this.save.activeVehicleId);
+    return found ?? VEHICLE_SPECS[0];
+  }
+
+  private setActiveFuel(liters: number): void {
+    const spec = this.getActiveVehicleSpec();
+    const clamped = Math.max(0, Math.min(spec.tankCapacityL, liters));
+    if (!this.save.vehicleFuels) this.save.vehicleFuels = {};
+    this.save.vehicleFuels[spec.id] = clamped;
+    this.save.fuelL = clamped;
+  }
+
+  private syncPersistentRuntimeState(): void {
+    const spec = this.getActiveVehicleSpec();
+    if (!this.save.vehicleFuels) this.save.vehicleFuels = {};
+    if (!this.save.vehicleConditions) this.save.vehicleConditions = {};
+    this.save.vehicleFuels[spec.id] = this.save.fuelL;
+    this.save.vehicleConditions[spec.id] = Math.round(this.integrity);
+    this.save.engineOn = this.engineOn;
+    this.save.savedActiveJob = this.activeJob ? { ...this.activeJob } : null;
+    this.save.savedCarPos = {
+      x: Math.round(this.carPos.x * 100) / 100,
+      y: Math.round(this.carPos.y * 100) / 100,
+      z: Math.round(this.carPos.z * 100) / 100,
+      yaw: Math.round(this.carYaw * 1000) / 1000,
+    };
+    this.save.savedPlayerPos = {
+      x: Math.round(this.walkerPos.x * 100) / 100,
+      y: Math.round(this.walkerPos.y * 100) / 100,
+      z: Math.round(this.walkerPos.z * 100) / 100,
+      yaw: Math.round(this.walkerYaw * 1000) / 1000,
+    };
+    this.save.savedIsWalking = this.isWalking;
+  }
+
+  public toggleEngine(): void {
+    this.sound.unlock(this.save.muted);
+    if (this.isWalking) return;
+    if (this.engineOn) {
+      this.engineOn = false;
+      this.save.engineOn = false;
+      this.sound.playRadioBeep();
+      this.showBanner('Engine OFF');
+    } else {
+      if (this.save.fuelL <= 0.05) {
+        this.showBanner('EMPTY FUEL · Refuel before starting engine!');
+        this.sound.playRadioBeep();
+        this.emitHud();
+        return;
+      }
+      if (this.save.engineDead || this.integrity <= 0) {
+        this.showBanner('Engine Damaged · Call Mechanic via Smartphone');
+        this.sound.playRadioBeep();
+        this.emitHud();
+        return;
+      }
+      this.engineOn = true;
+      this.save.engineOn = true;
+      this.sound.playModeSwitch('drive');
+      this.showBanner(`Engine ON · ${this.getActiveVehicleSpec().name}`);
+    }
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public switchVehicle(vehicleId: string): void {
+    const target = VEHICLE_SPECS.find((v) => v.id === vehicleId);
+    if (!target || !this.save.ownedVehicleIds.includes(vehicleId)) return;
+    // Save current vehicle's fuel & condition
+    const prev = this.getActiveVehicleSpec();
+    if (!this.save.vehicleFuels) this.save.vehicleFuels = {};
+    if (!this.save.vehicleConditions) this.save.vehicleConditions = {};
+    this.save.vehicleFuels[prev.id] = this.save.fuelL;
+    this.save.vehicleConditions[prev.id] = Math.round(this.integrity);
+
+    this.save.activeVehicleId = target.id;
+    const nextFuel = this.save.vehicleFuels[target.id] ?? target.tankCapacityL * 0.75;
+    this.setActiveFuel(nextFuel);
+    this.integrity = Math.max(0, Math.min(100, this.save.vehicleConditions[target.id] ?? 100));
+    this.save.engineDead = this.integrity <= 0;
+    this.engineOn = this.save.fuelL > 0.05 && !this.save.engineDead;
+    if (!target.canFly && this.mode !== 'drive') {
+      this.mode = 'drive';
+      this.targetMode = 'drive';
+    }
+    this.lowFuelWarned = false;
+    this.showBanner(`Switched to ${target.name} (${target.fuelType.toUpperCase()} · ${Math.round(this.save.fuelL)}/${target.tankCapacityL}L)`);
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  private isSpotBlocked(x: number, z: number, radius = 0.7): boolean {
+    if (Math.abs(x) > CITY_LIMIT - 8 || Math.abs(z) > CITY_LIMIT - 8) return true;
+    for (const col of this.city.colliders) {
+      if (this.carPos.y + 1.4 < col.minY || this.carPos.y > col.maxY - 0.5) continue;
+      const cx = THREE.MathUtils.clamp(x, col.minX, col.maxX);
+      const cz = THREE.MathUtils.clamp(z, col.minZ, col.maxZ);
+      if (Math.hypot(x - cx, z - cz) < radius) return true;
+    }
+    for (const t of this.traffic?.cars ?? []) {
+      if (Math.hypot(x - t.mesh.position.x, z - t.mesh.position.z) < radius + 1.6) return true;
+    }
+    return false;
+  }
+
+  private updateDoorAnimation(dt: number): void {
+    const targetAngle = this.doorState === 'opening' || this.doorState === 'open' ? 1.05 : 0;
+    this.doorAngle = THREE.MathUtils.damp(this.doorAngle, targetAngle, 9.5, dt);
+    this.playerRig?.setDoorAngle(this.doorSide, this.doorAngle);
+
+    if (!this.doorTransitionBusy) return;
+    this.doorAnimTimer -= dt;
+    if (this.doorAnimTimer > 0) return;
+
+    if (this.doorState === 'opening') {
+      this.doorState = 'open';
+      if (this.pendingDoorAction === 'exit' && this.pendingExitSpawn) {
+        this.isWalking = true;
+        this.walkerPos.copy(this.pendingExitSpawn);
+        this.walkerYaw = this.pendingExitYaw;
+        this.walkerMesh.position.copy(this.walkerPos);
+        this.walkerMesh.rotation.y = this.walkerYaw;
+        this.walkerMesh.visible = true;
+        this.nearVehicleToEnter = true;
+        this.showBanner(`Exited ${this.getActiveVehicleSpec().name} · Press E near car to enter`);
+      } else if (this.pendingDoorAction === 'enter') {
+        this.isWalking = false;
+        this.activeExploreSite = null;
+        this.activeNpc = null;
+        this.nearBell = false;
+        this.nearSanctum = false;
+        if (this.walkerMesh) this.walkerMesh.visible = false;
+        this.showBanner(`Entered ${this.getActiveVehicleSpec().name}${this.engineOn ? '' : ' · Press F for Engine ON'}`);
+      }
+      this.doorState = 'closing';
+      this.doorAnimTimer = 0.28;
+      this.syncPersistentRuntimeState();
+      persistSaveData(this.save);
+      this.emitHud();
+    } else if (this.doorState === 'closing') {
+      this.doorState = 'closed';
+      this.doorTransitionBusy = false;
+      this.pendingDoorAction = null;
+      this.pendingExitSpawn = null;
+      this.playerRig?.setDoorAngle('left', 0);
+      this.playerRig?.setDoorAngle('right', 0);
+      this.emitHud();
+    }
+  }
+
+  public exitVehicle(): void {
+    this.sound.unlock(this.save.muted);
+    if (this.doorTransitionBusy || this.isWalking) return;
+    const speedKmh = this.carVel.length() * 3.6;
+    if (this.mode !== 'drive' || this.lastGroundClearance > 2.2) {
+      this.showBanner('Land the vehicle before exiting');
+      this.emitHud();
+      return;
+    }
+    if (speedKmh > 22) {
+      this.showBanner('Slow down (<22 km/h) to exit safely');
+      this.emitHud();
+      return;
+    }
+    this.carVel.set(0, 0, 0);
+    this.isRefueling = false;
+    this.openBusiness = null;
+    this.activeNpc = null;
+
+    const rightX = Math.cos(this.carYaw);
+    const rightZ = -Math.sin(this.carYaw);
+    const fwdX = -Math.sin(this.carYaw);
+    const fwdZ = -Math.cos(this.carYaw);
+
+    // Check driver side (left), passenger side (right), rear, then fallback offsets so player is NEVER trapped
+    const candidates: Array<{ x: number; z: number; side: 'left' | 'right' }> = [
+      { x: this.carPos.x - rightX * 2.2, z: this.carPos.z - rightZ * 2.2, side: 'left' },
+      { x: this.carPos.x + rightX * 2.2, z: this.carPos.z + rightZ * 2.2, side: 'right' },
+      { x: this.carPos.x - fwdX * 3.4, z: this.carPos.z - fwdZ * 3.4, side: 'left' },
+      { x: this.carPos.x + fwdX * 3.4, z: this.carPos.z + fwdZ * 3.4, side: 'right' },
+    ];
+    let chosen = candidates.find((c) => !this.isSpotBlocked(c.x, c.z, 0.72));
+    if (!chosen) {
+      chosen = { x: this.carPos.x + 2.6, z: this.carPos.z + 2.6, side: 'left' };
+    }
+    const gy = this.city.getGroundHeight(chosen.x, chosen.z, this.carPos.y + 1.0);
+    this.doorSide = chosen.side;
+    this.pendingExitSpawn = new THREE.Vector3(chosen.x, gy, chosen.z);
+    this.pendingExitYaw = this.carYaw;
+    this.pendingDoorAction = 'exit';
+    this.doorState = 'opening';
+    this.doorAnimTimer = 0.28;
+    this.doorTransitionBusy = true;
+    this.sound.playModeSwitch('drive');
+    this.emitHud();
+  }
+
+  public enterVehicle(forceFromExploreSite = false): void {
+    this.sound.unlock(this.save.muted);
+    if (this.doorTransitionBusy || !this.isWalking) return;
+    const dist = Math.hypot(this.walkerPos.x - this.carPos.x, this.walkerPos.z - this.carPos.z);
+    if (!forceFromExploreSite && dist > 6.5) {
+      this.showBanner('Walk closer to your vehicle to enter');
+      this.emitHud();
+      return;
+    }
+    if (this.fuelPanelOpen && !this.fuelTxBusy) this.fuelPanelOpen = false;
+    this.pendingDoorAction = 'enter';
+    this.doorState = 'opening';
+    this.doorAnimTimer = 0.25;
+    this.doorTransitionBusy = true;
+    this.sound.playModeSwitch('drive');
+    this.emitHud();
+  }
+
+  public toggleVehicleExit(): void {
+    if (this.isWalking) this.enterVehicle(Boolean(this.activeExploreSite));
+    else this.exitVehicle();
+  }
+
+  public openFuelPanel(): void {
+    this.sound.unlock(this.save.muted);
+    if (!this.nearStationId) {
+      this.showBanner('Drive to a Petrol Bunk to refuel');
+      this.emitHud();
+      return;
+    }
+    if (!this.isWalking && this.carVel.length() * 3.6 > 8) {
+      this.showBanner('Stop inside the fuel bay before refuelling');
+      this.emitHud();
+      return;
+    }
+    if (this.engineOn) {
+      this.showBanner('Switch OFF Engine (F) before refuelling!');
+      this.sound.playRadioBeep();
+      this.emitHud();
+      return;
+    }
+    this.openBusiness = null;
+    this.activeNpc = null;
+    this.jobMenuOpen = false;
+    this.fuelPanelOpen = true;
+    this.emitHud();
+  }
+
+  public closeFuelPanel(): void {
+    if (this.fuelTxBusy) return;
+    if (this.refuelStage !== 'idle' && this.refuelStage !== 'done') {
+      this.resetRefuelSequence();
+    }
+    this.fuelPanelOpen = false;
+    this.emitHud();
+  }
+
+  private getVehicleFuelInletPos(): THREE.Vector3 {
+    const rightX = Math.cos(this.carYaw);
+    const rightZ = -Math.sin(this.carYaw);
+    const backX = -Math.sin(this.carYaw);
+    const backZ = -Math.cos(this.carYaw);
+    return new THREE.Vector3(
+      this.carPos.x + rightX * 1.15 + backX * 1.05,
+      this.carPos.y + 0.95,
+      this.carPos.z + rightZ * 1.15 + backZ * 1.05
+    );
+  }
+
+  private syncPetrolAnim(): void {
+    const unitPrice =
+      this.liveRefuelFuelType === 'diesel' ? this.dieselPricePerL : this.petrolPricePerL;
+    this.petrolBunks?.setRefuelAnim({
+      active: this.refuelStage !== 'idle' && Boolean(this.nearStationId),
+      stage: this.refuelStage,
+      stationId: this.nearStationId,
+      targetPos: this.getVehicleFuelInletPos(),
+      litres: this.liveRefuelLitres,
+      costInr: this.liveRefuelCostInr,
+      pricePerL: unitPrice,
+      fuelType: this.liveRefuelFuelType,
+    });
+  }
+
+  private updateRefuelSequence(dt: number): void {
+    if (this.refuelStage === 'idle') return;
+    if (!this.nearStationId) {
+      this.resetRefuelSequence();
+      return;
+    }
+
+    if (this.refuelStage === 'nozzle_pickup') {
+      this.refuelStageTimer -= dt;
+      if (this.refuelStageTimer <= 0) {
+        this.refuelStage = 'nozzle_inserted';
+        this.sound.playRadioBeep();
+        this.syncPetrolAnim();
+        this.emitHud();
+      }
+    } else if (this.refuelStage === 'pumping') {
+      const spec = this.getActiveVehicleSpec();
+      const unitPrice =
+        this.liveRefuelFuelType === 'diesel' ? this.dieselPricePerL : this.petrolPricePerL;
+      const spaceLeft = Math.max(0, spec.tankCapacityL - this.save.fuelL);
+      const maxCap = Math.min(spaceLeft, this.refuelTargetCapL > 0 ? this.refuelTargetCapL : spaceLeft);
+      const affordableL = this.save.credits / unitPrice;
+      const hardCapL = Math.max(0, Math.min(maxCap, affordableL));
+      const pumpRateLps = 5.5;
+      this.liveRefuelLitres = Math.min(hardCapL, this.liveRefuelLitres + pumpRateLps * dt);
+      this.liveRefuelCostInr = this.liveRefuelLitres * unitPrice;
+      this.syncPetrolAnim();
+      if (this.liveRefuelLitres >= hardCapL - 0.02) {
+        this.liveRefuelLitres = hardCapL;
+        this.liveRefuelCostInr = this.liveRefuelLitres * unitPrice;
+        this.stopPumpingFuel();
+      }
+    } else if (this.refuelStage === 'returning_nozzle') {
+      this.refuelStageTimer -= dt;
+      if (this.refuelStageTimer <= 0) {
+        this.refuelStage = this.liveRefuelLitres >= 0.1 ? 'payment' : 'idle';
+        this.sound.playRadioBeep();
+        this.syncPetrolAnim();
+        this.emitHud();
+      }
+    } else if (this.refuelStage === 'done') {
+      this.refuelStageTimer -= dt;
+      if (this.refuelStageTimer <= 0) {
+        this.refuelStage = 'idle';
+        this.liveRefuelLitres = 0;
+        this.liveRefuelCostInr = 0;
+        this.syncPetrolAnim();
+        this.emitHud();
+      }
+    }
+  }
+
+  public startNozzlePickup(fuelType: FuelType, maxLitres?: number): void {
+    if (this.fuelTxBusy) return;
+    if (!this.nearStationId) {
+      this.showBanner('Move to a petrol pump dispenser first');
+      return;
+    }
+    if (this.engineOn) {
+      this.showBanner('Switch OFF Engine (F) before refuelling!');
+      return;
+    }
+    const spec = this.getActiveVehicleSpec();
+    if (fuelType !== spec.fuelType) {
+      this.showBanner(`Incompatible fuel! ${spec.name} requires ${spec.fuelType.toUpperCase()}.`);
+      this.sound.playRadioBeep();
+      return;
+    }
+    const spaceLeft = Math.max(0, spec.tankCapacityL - this.save.fuelL);
+    if (spaceLeft < 0.2) {
+      this.showBanner('Tank is already full!');
+      return;
+    }
+    const unitPrice = fuelType === 'diesel' ? this.dieselPricePerL : this.petrolPricePerL;
+    if (this.save.credits < Math.round(unitPrice * 0.5)) {
+      this.showBanner('Insufficient balance to start refuelling!');
+      this.sound.playRadioBeep();
+      return;
+    }
+    this.liveRefuelFuelType = fuelType;
+    this.liveRefuelLitres = 0;
+    this.liveRefuelCostInr = 0;
+    this.refuelTargetCapL =
+      maxLitres && maxLitres > 0 ? Math.min(spaceLeft, maxLitres) : spaceLeft;
+    this.refuelStage = 'nozzle_pickup';
+    this.refuelStageTimer = 0.85;
+    this.sound.playRadioBeep();
+    this.syncPetrolAnim();
+    this.emitHud();
+  }
+
+  public startPumpingFuel(): void {
+    if (this.fuelTxBusy || this.refuelStage !== 'nozzle_inserted') return;
+    if (this.engineOn) {
+      this.showBanner('Switch OFF Engine (F) before pumping!');
+      return;
+    }
+    this.refuelStage = 'pumping';
+    this.syncPetrolAnim();
+    this.emitHud();
+  }
+
+  public stopPumpingFuel(): void {
+    if (this.refuelStage !== 'pumping' && this.refuelStage !== 'nozzle_inserted') return;
+    this.refuelStage = 'returning_nozzle';
+    this.refuelStageTimer = 0.7;
+    this.syncPetrolAnim();
+    this.emitHud();
+  }
+
+  public payRefuelBill(): void {
+    if (this.fuelTxBusy || this.refuelStage !== 'payment') return;
+    if (this.liveRefuelLitres < 0.1) {
+      this.resetRefuelSequence();
+      return;
+    }
+    const spec = this.getActiveVehicleSpec();
+    const totalCost = Math.round(this.liveRefuelCostInr);
+    if (this.save.credits < totalCost) {
+      this.showBanner(`Insufficient balance! Need ${formatInr(totalCost)}`);
+      this.sound.playRadioBeep();
+      return;
+    }
+    this.fuelTxBusy = true;
+    this.emitHud();
+    try {
+      const added = Math.min(
+        Math.max(0, spec.tankCapacityL - this.save.fuelL),
+        this.liveRefuelLitres
+      );
+      this.save.credits = Math.max(0, this.save.credits - totalCost);
+      this.setActiveFuel(this.save.fuelL + added);
+      this.recordTx(
+        `${this.liveRefuelFuelType.toUpperCase()} (${added.toFixed(1)}L)`,
+        -totalCost,
+        'fuel'
+      );
+      this.fullTankNotice = this.save.fuelL >= spec.tankCapacityL - 0.1;
+      if (this.fullTankNotice) this.fullTankTimer = 3.5;
+      this.lowFuelWarned = false;
+      this.sound.playCash();
+      this.sound.playCheckpoint(this.fullTankNotice);
+      this.showBanner(
+        `Paid ${formatInr(totalCost)} · +${added.toFixed(1)}L ${this.liveRefuelFuelType.toUpperCase()} · Tank ${Math.round(this.save.fuelL)}/${spec.tankCapacityL}L`
+      );
+      this.refuelStage = 'done';
+      this.refuelStageTimer = 1.6;
+      this.fuelPanelOpen = false;
+      this.syncPetrolAnim();
+      this.syncPersistentRuntimeState();
+      persistSaveData(this.save);
+    } finally {
+      this.fuelTxBusy = false;
+      this.emitHud();
+    }
+  }
+
+  public resetRefuelSequence(): void {
+    this.refuelStage = 'idle';
+    this.liveRefuelLitres = 0;
+    this.liveRefuelCostInr = 0;
+    this.refuelTargetCapL = 0;
+    this.refuelStageTimer = 0;
+    this.petrolBunks?.setRefuelAnim({
+      active: false,
+      stage: 'idle',
+      stationId: null,
+      targetPos: this.carPos,
+      litres: 0,
+      costInr: 0,
+      pricePerL: this.petrolPricePerL,
+      fuelType: this.liveRefuelFuelType,
+    });
+    this.emitHud();
+  }
+
+  public purchaseFuel(params: { fuelType: FuelType; litres: number; fullTank: boolean }): void {
+    if (this.fuelTxBusy) return;
+    if (!this.nearStationId) {
+      this.showBanner('Move to a petrol pump dispenser first');
+      return;
+    }
+    if (this.engineOn) {
+      this.showBanner('Switch OFF Engine (F) before refuelling!');
+      return;
+    }
+    const spec = this.getActiveVehicleSpec();
+    if (params.fuelType !== spec.fuelType) {
+      this.showBanner(`Incompatible fuel! ${spec.name} requires ${spec.fuelType.toUpperCase()}.`);
+      this.sound.playRadioBeep();
+      return;
+    }
+    const spaceLeft = Math.max(0, spec.tankCapacityL - this.save.fuelL);
+    if (spaceLeft < 0.2) {
+      this.showBanner('Tank is already full!');
+      return;
+    }
+    const actualLitres = Math.min(spaceLeft, params.fullTank ? spaceLeft : Math.max(0, params.litres));
+    if (actualLitres < 0.2) return;
+    const unitPrice = params.fuelType === 'diesel' ? this.dieselPricePerL : this.petrolPricePerL;
+    const totalCost = Math.round(actualLitres * unitPrice);
+    if (this.save.credits < totalCost) {
+      this.showBanner(`Insufficient balance! Need ${formatInr(totalCost)}`);
+      this.sound.playRadioBeep();
+      return;
+    }
+    this.fuelTxBusy = true;
+    this.emitHud();
+    try {
+      this.save.credits = Math.max(0, this.save.credits - totalCost);
+      this.setActiveFuel(this.save.fuelL + actualLitres);
+      this.recordTx(`${params.fuelType.toUpperCase()} (${actualLitres.toFixed(1)}L)`, -totalCost, 'fuel');
+      this.fullTankNotice = this.save.fuelL >= spec.tankCapacityL - 0.1;
+      if (this.fullTankNotice) this.fullTankTimer = 3.5;
+      this.lowFuelWarned = false;
+      this.liveRefuelFuelType = params.fuelType;
+      this.liveRefuelLitres = actualLitres;
+      this.liveRefuelCostInr = totalCost;
+      this.refuelStage = 'done';
+      this.refuelStageTimer = 2.0;
+      this.syncPetrolAnim();
+      this.sound.playCash();
+      this.sound.playCheckpoint(this.fullTankNotice);
+      this.showBanner(
+        `Refuelled +${actualLitres.toFixed(1)}L ${params.fuelType.toUpperCase()} for ${formatInr(totalCost)} · Tank ${Math.round(this.save.fuelL)}/${spec.tankCapacityL}L`
+      );
+      this.fuelPanelOpen = false;
+      this.syncPersistentRuntimeState();
+      persistSaveData(this.save);
+    } finally {
+      this.fuelTxBusy = false;
+      this.emitHud();
+    }
+  }
+
+  public openJobMenu(): void {
+    this.sound.unlock(this.save.muted);
+    this.fuelPanelOpen = false;
+    this.jobMenuOpen = true;
+    this.emitHud();
+  }
+
+  public closeJobMenu(): void {
+    this.jobMenuOpen = false;
+    this.emitHud();
+  }
+
+  public toggleJobMenu(): void {
+    if (this.jobMenuOpen) this.closeJobMenu();
+    else this.openJobMenu();
+  }
+
+  public offerJob(jobId: string): void {
+    const job = JOBS_CATALOG.find((j) => j.id === jobId);
+    if (!job) return;
+    const cdEnd = this.save.jobCooldowns?.[job.id] ?? 0;
+    const rem = Math.max(0, Math.ceil((cdEnd - Date.now()) / 1000));
+    this.jobOffer = {
+      job,
+      providerName: job.providerName ?? 'City Dispatcher',
+      onCooldownSec: rem,
+    };
+    this.emitHud();
+  }
+
+  public declineJob(): void {
+    this.jobOffer = null;
+    this.emitHud();
+  }
+
+  public routeToJob(job: JobDef): void {
+    this.setGpsWaypoint({
+      id: `route_${job.id}`,
+      label: `Job: ${job.pickupName}`,
+      tamilLabel: job.tamilTitle,
+      x: job.pickupX,
+      z: job.pickupZ,
+      category: 'Job',
+    });
+    this.showBanner(`GPS routed to ${job.pickupName}`);
+    this.emitHud();
+  }
+
   public startJob(jobId: string): void {
     const job = JOBS_CATALOG.find((j) => j.id === jobId);
     if (!job) return;
+    if (this.activeJob) {
+      this.showBanner('Finish or cancel your active job first');
+      this.emitHud();
+      return;
+    }
+    const cdEnd = this.save.jobCooldowns?.[job.id] ?? 0;
+    const rem = Math.ceil((cdEnd - Date.now()) / 1000);
+    if (rem > 0) {
+      this.showBanner(`${job.title} available in ${rem}s`);
+      this.emitHud();
+      return;
+    }
+    const px = this.isWalking ? this.walkerPos.x : this.carPos.x;
+    const pz = this.isWalking ? this.walkerPos.z : this.carPos.z;
+    const runId = `${job.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.jobOffer = null;
     this.activeJob = {
+      runId,
       job,
       stage: 'pickup',
       timeLeftSec: job.durationSec,
-      distanceM: Math.round(Math.hypot(this.carPos.x - job.pickupX, this.carPos.z - job.pickupZ)),
+      distanceM: Math.round(Math.hypot(px - job.pickupX, pz - job.pickupZ)),
+      atDestination: false,
+      providerName: job.providerName ?? 'City Dispatcher',
     };
     this.setGpsWaypoint({
       id: `job_${job.id}_p`,
@@ -3666,15 +4607,191 @@ export class SkylineEngine {
     if (job.wantedRisk >= 2) {
       this.escalatePolice(1, `${job.title} Dispatch Alert`, 800);
     }
-    this.showBanner(`Job Started: ${job.title} (${formatInr(job.payInr)})`);
+    this.showBanner(`Job Accepted: ${job.title} (${formatInr(job.payInr)})`);
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public completeActiveJob(): void {
+    if (!this.activeJob) return;
+    const aj = this.activeJob;
+    if (!aj.atDestination) {
+      this.showBanner(`Reach ${aj.stage === 'pickup' ? aj.job.pickupName : aj.job.dropoffName} first (${aj.distanceM}m away)`);
+      this.emitHud();
+      return;
+    }
+    if (aj.stage === 'pickup') {
+      aj.stage = 'dropoff';
+      aj.atDestination = false;
+      this.sound.playCheckpoint(false);
+      this.setGpsWaypoint({
+        id: `job_${aj.job.id}_d`,
+        label: `Drop-off: ${aj.job.dropoffName}`,
+        tamilLabel: aj.job.tamilTitle,
+        x: aj.job.dropoffX,
+        z: aj.job.dropoffZ,
+        category: 'Job',
+      });
+      this.showBanner(`Picked up! Deliver to ${aj.job.dropoffName}`);
+      this.syncPersistentRuntimeState();
+      persistSaveData(this.save);
+      this.emitHud();
+      return;
+    }
+    // Single-payout guard using unique runId
+    if (!this.save.claimedJobRunIds) this.save.claimedJobRunIds = [];
+    if (this.save.claimedJobRunIds.includes(aj.runId)) {
+      this.activeJob = null;
+      this.save.savedActiveJob = null;
+      this.clearGpsWaypoint();
+      this.emitHud();
+      return;
+    }
+    const tip = aj.timeLeftSec > 20 ? aj.job.tipBonusInr : Math.round(aj.job.tipBonusInr * 0.4);
+    const total = aj.job.payInr + tip;
+    this.save.claimedJobRunIds.push(aj.runId);
+    if (this.save.claimedJobRunIds.length > 100) {
+      this.save.claimedJobRunIds = this.save.claimedJobRunIds.slice(-100);
+    }
+    this.save.credits += total;
+    this.save.jobsCompleted += 1;
+    const rec: CompletedJobRecord = {
+      runId: aj.runId,
+      jobId: aj.job.id,
+      title: aj.job.title,
+      payInr: aj.job.payInr,
+      tipInr: tip,
+      completedAtMs: Date.now(),
+    };
+    if (!this.save.completedJobHistory) this.save.completedJobHistory = [];
+    this.save.completedJobHistory.unshift(rec);
+    if (this.save.completedJobHistory.length > 50) {
+      this.save.completedJobHistory = this.save.completedJobHistory.slice(0, 50);
+    }
+    if (!this.save.jobCooldowns) this.save.jobCooldowns = {};
+    this.save.jobCooldowns[aj.job.id] = Date.now() + (aj.job.cooldownSec ?? 30) * 1000;
+    this.recordTx(`Job: ${aj.job.title}`, total, 'job');
+    this.sound.playCash();
+    this.sound.playCheckpoint(true);
+    if (aj.job.wantedRisk >= 2) {
+      this.escalatePolice(aj.job.wantedRisk, `${aj.job.title} Pursuit`, 1500);
+    }
+    this.showBanner(`Job Complete! Earned ${formatInr(total)} (incl. ${formatInr(tip)} tip)`);
+    this.activeJob = null;
+    this.clearGpsWaypoint();
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
     this.emitHud();
   }
 
   public cancelJob(): void {
     if (!this.activeJob) return;
     this.activeJob = null;
+    this.clearGpsWaypoint();
     this.showBanner('Job cancelled.');
+    this.syncPersistentRuntimeState();
+    persistSaveData(this.save);
     this.emitHud();
+  }
+
+  private computeInteractPrompt(speedKmh: number): { label: string; keyHint: string; kind: string } | null {
+    if (this.fuelPanelOpen || this.jobMenuOpen || this.openBusiness || this.activeNpc) return null;
+    if (this.activeJob?.atDestination) {
+      return {
+        label: this.activeJob.stage === 'pickup' ? 'Confirm Pickup' : 'Complete Job & Collect ₹',
+        keyHint: 'E',
+        kind: 'job',
+      };
+    }
+    if (this.nearStationId && (this.isWalking || speedKmh <= 12)) {
+      if (this.engineOn) {
+        return { label: 'Switch OFF Engine to Refuel', keyHint: 'F', kind: 'engine' };
+      }
+      if (!this.isWalking && !this.nearFuelPump) {
+        return { label: 'Open Fuel Dispenser', keyHint: 'E', kind: 'fuel' };
+      }
+      return { label: `Use Fuel Pump (${this.getActiveVehicleSpec().fuelType.toUpperCase()})`, keyHint: 'E', kind: 'fuel' };
+    }
+    if (this.isWalking && this.nearVehicleToEnter) {
+      return { label: `Enter ${this.getActiveVehicleSpec().name}`, keyHint: 'E', kind: 'vehicle' };
+    }
+    if (this.nearNpc) {
+      return { label: `Talk to ${this.nearNpc.name}`, keyHint: 'E', kind: 'npc' };
+    }
+    if (this.nearBell) {
+      return { label: 'Ring Temple Bell', keyHint: 'E', kind: 'bell' };
+    }
+    if (this.nearBusiness) {
+      return { label: `Enter ${this.nearBusiness.name}`, keyHint: 'E', kind: 'business' };
+    }
+    if (this.nearAtm) {
+      return { label: 'Use ATM / Bank', keyHint: 'E', kind: 'atm' };
+    }
+    if (this.nearJobMarker && !this.activeJob) {
+      return { label: `Job Offer: ${this.nearJobMarker.title}`, keyHint: 'E', kind: 'job_offer' };
+    }
+    if (this.nearHouseEntrance) {
+      return { label: 'Visit Residence', keyHint: 'E', kind: 'house' };
+    }
+    if (this.nearExploreSite && !this.isWalking) {
+      return { label: `Explore ${this.nearExploreSite.name}`, keyHint: 'E', kind: 'explore' };
+    }
+    return null;
+  }
+
+  public performContextInteract(): void {
+    this.sound.unlock(this.save.muted);
+    if (this.activeJob?.atDestination) {
+      this.completeActiveJob();
+      return;
+    }
+    if (this.nearStationId && (this.isWalking || this.carVel.length() * 3.6 <= 12)) {
+      if (this.engineOn) {
+        this.showBanner('Switch OFF Engine (F) before refuelling!');
+        this.sound.playRadioBeep();
+        this.emitHud();
+        return;
+      }
+      this.openFuelPanel();
+      return;
+    }
+    if (this.isWalking && this.nearVehicleToEnter) {
+      this.enterVehicle(Boolean(this.activeExploreSite));
+      return;
+    }
+    if (this.nearNpc) {
+      this.interactWithNearestNpc();
+      return;
+    }
+    if (this.nearBell) {
+      this.ringTempleBell();
+      return;
+    }
+    if (this.nearBusiness) {
+      this.openBusinessPanel();
+      return;
+    }
+    if (this.nearJobMarker && !this.activeJob) {
+      this.offerJob(this.nearJobMarker.id);
+      return;
+    }
+    if (this.nearExploreSite && !this.isWalking) {
+      this.toggleExploreSite();
+      return;
+    }
+    if (this.nearHouseEntrance) {
+      this.integrity = 100;
+      this.save.stamina = 100;
+      this.showBanner('Home Restored! Stamina & Vehicle Condition 100%');
+      this.syncPersistentRuntimeState();
+      persistSaveData(this.save);
+      this.emitHud();
+      return;
+    }
+    if (!this.isWalking) {
+      this.exitVehicle();
+    }
   }
 
   public setActiveCompanion(companionId: string | null): void {
@@ -3827,43 +4944,36 @@ export class SkylineEngine {
     aj.timeLeftSec = Math.max(0, aj.timeLeftSec - dt);
     const tx = aj.stage === 'pickup' ? aj.job.pickupX : aj.job.dropoffX;
     const tz = aj.stage === 'pickup' ? aj.job.pickupZ : aj.job.dropoffZ;
-    const dist = Math.hypot(this.carPos.x - tx, this.carPos.z - tz);
+    const px = this.isWalking ? this.walkerPos.x : this.carPos.x;
+    const pz = this.isWalking ? this.walkerPos.z : this.carPos.z;
+    const dist = Math.hypot(px - tx, pz - tz);
     aj.distanceM = Math.round(dist);
+    aj.atDestination = dist < 20 && (this.isWalking || this.lastGroundClearance < 6);
 
     if (aj.timeLeftSec <= 0) {
       this.activeJob = null;
+      this.save.savedActiveJob = null;
+      this.clearGpsWaypoint();
       this.showBanner('Job timer expired — try again!');
+      persistSaveData(this.save);
       return;
     }
 
-    if (dist < 18 && this.lastGroundClearance < 6) {
-      if (aj.stage === 'pickup') {
-        aj.stage = 'dropoff';
-        this.sound.playCheckpoint(false);
-        this.setGpsWaypoint({
-          id: `job_${aj.job.id}_d`,
-          label: `Drop-off: ${aj.job.dropoffName}`,
-          tamilLabel: aj.job.tamilTitle,
-          x: aj.job.dropoffX,
-          z: aj.job.dropoffZ,
-          category: 'Job',
-        });
-        this.showBanner(`Picked up! Head to ${aj.job.dropoffName}`);
-      } else {
-        const tip = aj.timeLeftSec > 20 ? aj.job.tipBonusInr : Math.round(aj.job.tipBonusInr * 0.4);
-        const total = aj.job.payInr + tip;
-        this.save.credits += total;
-        this.save.jobsCompleted += 1;
-        this.sound.playCash();
-        this.sound.playCheckpoint(true);
-        if (aj.job.wantedRisk >= 2) {
-          this.escalatePolice(aj.job.wantedRisk, `${aj.job.title} Pursuit`, 1500);
-        }
-        this.showBanner(`Job Complete! Earned ${formatInr(total)} (incl. ${formatInr(tip)} tip)`);
-        this.activeJob = null;
-        this.clearGpsWaypoint();
-        persistSaveData(this.save);
-      }
+    if (aj.atDestination && aj.stage === 'pickup') {
+      aj.stage = 'dropoff';
+      aj.atDestination = false;
+      this.sound.playCheckpoint(false);
+      this.setGpsWaypoint({
+        id: `job_${aj.job.id}_d`,
+        label: `Drop-off: ${aj.job.dropoffName}`,
+        tamilLabel: aj.job.tamilTitle,
+        x: aj.job.dropoffX,
+        z: aj.job.dropoffZ,
+        category: 'Job',
+      });
+      this.showBanner(`Picked up! Head to ${aj.job.dropoffName}`);
+      this.syncPersistentRuntimeState();
+      persistSaveData(this.save);
     }
   }
 
@@ -3971,6 +5081,7 @@ export class SkylineEngine {
     this.playerRig?.dispose();
     this.traffic?.dispose();
     this.glbProps?.dispose();
+    this.petrolBunks?.dispose();
     disposeGlbCache();
     this.npcs?.dispose();
     this.animals?.dispose();
