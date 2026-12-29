@@ -1,9 +1,26 @@
 import * as THREE from 'three';
 import { CityWorld, ROAD_COORDS } from './city';
+import { detectGlbRole, GLB_MANIFEST, loadGlbModel, normalizeGlbClone } from './glbLoader';
 import { createTrafficCar } from './vehicle';
+
+type TrafficRole =
+  | 'police'
+  | 'ambulance'
+  | 'bike'
+  | 'scooter'
+  | 'auto'
+  | 'bus'
+  | 'truck'
+  | 'delivery'
+  | 'hatchback'
+  | 'sedan'
+  | 'suv'
+  | 'van';
 
 interface RoadCar {
   mesh: THREE.Group;
+  role: TrafficRole;
+  colorHex?: number;
   axis: 'x' | 'z';
   dir: 1 | -1;
   laneCoord: number; // fixed perpendicular road + lane offset
@@ -477,34 +494,46 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     const isDelivery = mod === 8;
 
     let mesh: THREE.Group;
+    let role: TrafficRole = 'sedan';
+    let colorHex: number | undefined;
     let hitRadius = 2.15;
     if (isPolice) {
       mesh = createPoliceSUV();
+      role = 'police';
     } else if (isAmbulance) {
       mesh = createAmbulance();
+      role = 'ambulance';
       hitRadius = 2.4;
     } else if (isBike) {
       mesh = createMotorcycle();
+      role = 'bike';
       hitRadius = 1.05;
     } else if (isScooter) {
       mesh = createScooter();
+      role = 'scooter';
       hitRadius = 1.0;
     } else if (isAuto) {
       mesh = createAutoRickshaw();
+      role = 'auto';
       hitRadius = 1.5;
     } else if (isBus) {
       mesh = createCityBus();
+      role = 'bus';
       hitRadius = 3.2;
     } else if (isTruck) {
       mesh = createIndianTruck();
+      role = 'truck';
       hitRadius = 3.1;
     } else if (isDelivery) {
       mesh = createDeliveryVan();
+      role = 'delivery';
       hitRadius = 2.35;
     } else {
       const color = CAR_COLORS[i % CAR_COLORS.length];
+      colorHex = color;
       const bodyType =
         i % 5 === 0 ? 'van' : i % 3 === 0 ? 'suv' : i % 2 === 0 ? 'hatchback' : 'sedan';
+      role = bodyType;
       mesh = createTrafficCar(color, bodyType);
     }
 
@@ -518,7 +547,7 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     const pos = i < 6 ? -80 + i * 28 : -340 + ((i * 57) % 680);
     const maxSpeed = isBus || isTruck ? 10.2 : isAuto ? 11.2 : isScooter ? 12.2 : isBike ? 15.2 : isAmbulance ? 16.5 : 12.5 + (i % 5) * 2.0;
 
-    const car: RoadCar = { mesh, axis, dir, laneCoord, pos, speed: maxSpeed, maxSpeed, isPolice, isAmbulance, hitRadius };
+    const car: RoadCar = { mesh, role, colorHex, axis, dir, laneCoord, pos, speed: maxSpeed, maxSpeed, isPolice, isAmbulance, hitRadius };
     if (axis === 'z') {
       mesh.position.set(laneCoord, 0.06, pos);
       mesh.rotation.y = dir === 1 ? Math.PI : 0; // -Z is forward
@@ -561,6 +590,98 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
 
     skyCruisers.push({ mesh: cg, axis, dir, altitude: alt, laneCoord, pos, speed: 32 + (i % 3) * 11 });
   }
+
+  // Progressively upgrade procedural meshes with real .glb vehicle models from jsDelivr CDN.
+  // Procedural auto-rickshaw & motorcycle remain untouched (no matching .glb in repo).
+  let disposed = false;
+  const roleFileMap: Partial<Record<TrafficRole, string>> = {
+    police: GLB_MANIFEST.police,
+    ambulance: GLB_MANIFEST.ambulance,
+    bus: GLB_MANIFEST.bus,
+    truck: GLB_MANIFEST.truck,
+    delivery: GLB_MANIFEST.delivery,
+    scooter: GLB_MANIFEST.scooter,
+    sedan: GLB_MANIFEST.sedan,
+    hatchback: GLB_MANIFEST.hatchback,
+    suv: GLB_MANIFEST.suv,
+    van: GLB_MANIFEST.van,
+  };
+
+  (Object.entries(roleFileMap) as Array<[TrafficRole, string]>).forEach(([role, filename]) => {
+    void loadGlbModel(filename).then((src) => {
+      if (disposed || !src) return;
+      const { targetLengthM } = detectGlbRole(filename);
+      cars.forEach((car) => {
+        if (car.role !== role) return;
+
+        // Hide placeholder meshes while keeping roof beacon lightbars, bus route board & shadows
+        car.mesh.children.forEach((child) => {
+          const m = child as THREE.Mesh;
+          const isRoofBeacon =
+            (m.material === policeRedMat || m.material === policeBlueMat) &&
+            child.position.y > 1.5 &&
+            child.position.z < 1.0;
+          if (isRoofBeacon || m.material === busBoardMat) {
+            return;
+          }
+          if (m.geometry && m.geometry.type === 'PlaneGeometry' && m.rotation.x < -1) {
+            return; // Keep contact shadow disc
+          }
+          child.visible = false;
+        });
+
+        const { group: glbModel, size } = normalizeGlbClone(src, {
+          targetLengthM,
+          yawOffsetRad: Math.PI,
+          castShadow: true,
+          receiveShadow: true,
+          tintHex: car.colorHex,
+        });
+        car.mesh.add(glbModel);
+
+        // Snap preserved beacons/route board snugly onto the loaded GLB roof height
+        if (role === 'police' || role === 'ambulance') {
+          const roofY = Math.max(1.4, size.y + 0.08);
+          car.mesh.children.forEach((child) => {
+            const m = child as THREE.Mesh;
+            if (
+              (m.material === policeRedMat || m.material === policeBlueMat) &&
+              child.visible &&
+              m.geometry.type === 'BoxGeometry'
+            ) {
+              child.position.y = roofY;
+            }
+          });
+        } else if (role === 'bus') {
+          car.mesh.children.forEach((child) => {
+            const m = child as THREE.Mesh;
+            if (m.material === busBoardMat) {
+              child.position.set(0, Math.max(2.1, size.y * 0.86), -size.z / 2 - 0.08);
+            }
+          });
+        }
+      });
+    });
+  });
+
+  // Replace ambient sky cruisers with aircraft-helicopter.glb
+  void loadGlbModel(GLB_MANIFEST.helicopter).then((src) => {
+    if (disposed || !src) return;
+    const { targetLengthM } = detectGlbRole(GLB_MANIFEST.helicopter);
+    skyCruisers.forEach((sc) => {
+      sc.mesh.children.forEach((c) => {
+        c.visible = false;
+      });
+      const { group: heli } = normalizeGlbClone(src, {
+        targetLengthM,
+        yawOffsetRad: Math.PI,
+        alignBottomToZero: false,
+        castShadow: false,
+        receiveShadow: false,
+      });
+      sc.mesh.add(heli);
+    });
+  });
 
   let activeCount = initialCount;
 
@@ -756,6 +877,7 @@ export function createTrafficSystem(scene: THREE.Scene, city: CityWorld, initial
     },
     checkPlayerCollision,
     dispose: () => {
+      disposed = true;
       group.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           (obj as THREE.Mesh).geometry.dispose();

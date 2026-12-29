@@ -48,6 +48,7 @@ export interface PlayerVehicleRig {
     rightIndicator: boolean;
   }) => void;
   applyCustomization: (custom: VehicleCustomization) => void;
+  attachGlbShell: (source: THREE.Group) => void;
   dispose: () => void;
 }
 
@@ -722,7 +723,119 @@ export function createPlayerVehicle(
   contactShadow.position.y = 0.05;
   root.add(contactShadow);
 
+  let glbShellGroup: THREE.Group | null = null;
+  const glbTintMaterials: THREE.MeshStandardMaterial[] = [];
+
+  const syncGlbTint = (paintHex: string, finish: VehicleCustomization['finish']) => {
+    if (glbTintMaterials.length === 0) return;
+    const tint = new THREE.Color(paintHex);
+    for (const m of glbTintMaterials) {
+      m.color.copy(tint);
+      if (finish === 'gloss') {
+        m.metalness = Math.max(m.metalness, 0.72);
+        m.roughness = 0.18;
+      } else if (finish === 'satin') {
+        m.metalness = 0.56;
+        m.roughness = 0.36;
+      } else {
+        m.metalness = 0.2;
+        m.roughness = 0.68;
+      }
+      m.needsUpdate = true;
+    }
+  };
+
+  const attachGlbShell = (source: THREE.Group) => {
+    if (glbShellGroup) {
+      bodyGroup.remove(glbShellGroup);
+      glbShellGroup = null;
+      glbTintMaterials.length = 0;
+    }
+
+    // Hide procedural opaque exterior shell & wheels while keeping wings, thrusters,
+    // headlight beams, hover rings, cockpit camera anchor, dash & yoke live.
+    const preserve = new Set<THREE.Object3D>([
+      dashGroup,
+      cockpitCameraAnchor,
+      wingLeft,
+      wingRight,
+      canardLeft,
+      canardRight,
+      ...rearThrusters,
+    ]);
+    if (headlightBeamLeft) {
+      preserve.add(headlightBeamLeft);
+      preserve.add(headlightBeamLeft.target);
+    }
+    if (headlightBeamRight) {
+      preserve.add(headlightBeamRight);
+      preserve.add(headlightBeamRight.target);
+    }
+
+    for (const child of bodyGroup.children) {
+      if (preserve.has(child)) continue;
+      if (wheelFoldGroups.includes(child as THREE.Group)) {
+        // Keep hover rings active inside wheel folds while hiding boxy tire rims
+        child.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh && !hoverRings.includes(o as THREE.Mesh)) {
+            o.visible = false;
+          }
+        });
+        continue;
+      }
+      child.visible = false;
+    }
+
+    const shell = source.clone(true);
+    shell.name = 'player_glb_shell';
+    shell.position.y = 0.08;
+    const hsl = { h: 0, s: 0, l: 0 };
+
+    shell.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      mesh.castShadow = !isSoftwareGl;
+      mesh.receiveShadow = true;
+
+      const cloneForTint = (mat: THREE.Material): THREE.Material => {
+        const m = mat as THREE.MeshStandardMaterial;
+        if (!m || !('color' in m)) return mat;
+        const cloned = m.clone();
+        if (typeof cloned.envMapIntensity === 'number') {
+          cloned.envMapIntensity = Math.max(cloned.envMapIntensity, 1.45);
+        }
+        const n = (cloned.name || '').toLowerCase();
+        const isGlass = cloned.transparent || n.includes('glass') || n.includes('window');
+        const isGlow =
+          cloned.emissive &&
+          (cloned.emissive.r + cloned.emissive.g + cloned.emissive.b > 0.35 ||
+            n.includes('light') ||
+            n.includes('neon') ||
+            n.includes('glow'));
+        cloned.color.getHSL(hsl);
+        const isDark = hsl.l < 0.22 || n.includes('tire') || n.includes('wheel') || n.includes('black') || n.includes('metal');
+        if (!isGlass && !isGlow && !isDark && !cloned.map) {
+          glbTintMaterials.push(cloned);
+        }
+        return cloned;
+      };
+
+      if (Array.isArray(mesh.material)) {
+        mesh.material = mesh.material.map(cloneForTint);
+      } else if (mesh.material) {
+        mesh.material = cloneForTint(mesh.material);
+      }
+    });
+
+    glbShellGroup = shell;
+    bodyGroup.add(shell);
+    syncGlbTint(paintMaterial.color.getStyle(), currentFinish);
+  };
+
+  let currentFinish: VehicleCustomization['finish'] = initialCustom.finish;
+
   const applyCustomization = (custom: VehicleCustomization) => {
+    currentFinish = custom.finish;
     paintMaterial.color.set(custom.paintHex);
     if (custom.finish === 'gloss') {
       paintMaterial.metalness = 0.78;
@@ -741,6 +854,7 @@ export function createPlayerVehicle(
       paintMaterial.clearcoatRoughness = 0.6;
     }
     paintMaterial.needsUpdate = true;
+    syncGlbTint(custom.paintHex, custom.finish);
 
     accentMaterial.color.set(custom.accentHex);
     accentMaterial.emissive.set(custom.accentHex);
@@ -947,6 +1061,7 @@ export function createPlayerVehicle(
     dashTexture,
     updateVisuals,
     applyCustomization,
+    attachGlbShell,
     dispose: () => {
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {

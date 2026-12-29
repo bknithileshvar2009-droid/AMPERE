@@ -408,34 +408,40 @@ export function MiniMap({
       {/* Direct Zoom Toggle Button (Close-up Street View <-> District-Wide Overview) */}
       <button
         type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           setZoomMode((m) => (m === 'district' ? 'street' : 'district'));
         }}
-        title={zoomMode === 'district' ? 'Switch to Close-up Street View' : 'Switch to District-Wide Overview'}
-        aria-label={zoomMode === 'district' ? 'Zoom in to street view' : 'Zoom out to district overview'}
-        className="absolute -bottom-1 -right-1 flex items-center gap-0.5 px-1.5 py-1 rounded-lg border border-sky-400/55 text-[9px] font-bold text-sky-100 hover:bg-sky-500/30 transition-colors cursor-pointer shadow-md"
-        style={{ backgroundColor: 'rgba(8, 18, 32, 0.94)' }}
+        title={zoomMode === 'district' ? 'Switch to Close-up Street View (190m)' : 'Switch to District-Wide Overview (560m)'}
+        aria-label={zoomMode === 'district' ? 'Zoom in to close-up street view' : 'Zoom out to district-wide overview'}
+        className="absolute -bottom-1 -right-2 z-10 flex items-center gap-1 px-2 py-1 rounded-lg border border-sky-400/70 text-[9px] font-bold tracking-wide text-sky-100 hover:bg-sky-500/30 active:scale-95 transition-all cursor-pointer shadow-lg"
+        style={{ backgroundColor: 'rgba(8, 18, 32, 0.96)' }}
       >
         {zoomMode === 'district' ? (
-          <ZoomIn className="w-3 h-3 text-sky-300" />
+          <ZoomIn className="w-3 h-3 text-sky-300 shrink-0" />
         ) : (
-          <ZoomOut className="w-3 h-3 text-amber-300" />
+          <ZoomOut className="w-3 h-3 text-amber-300 shrink-0" />
         )}
-        <span className="tabular-nums leading-none">{zoomMode === 'street' ? '190m' : '560m'}</span>
+        <span className="leading-none whitespace-nowrap">
+          {zoomMode === 'street' ? 'STREET' : 'WIDE'}
+        </span>
       </button>
 
       {/* Quick Clear Pin Button when a waypoint is active */}
       {waypointX !== null && waypointZ !== null && onClearWaypoint && (
         <button
           type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             onClearWaypoint();
           }}
           title="Clear GPS Waypoint"
           aria-label="Clear GPS waypoint pin"
-          className="absolute -top-1 -right-1 flex items-center justify-center w-5 h-5 rounded-full border border-amber-400/70 text-amber-200 hover:bg-amber-500/30 transition-colors cursor-pointer shadow-md"
+          className="absolute -top-1 -right-1 z-10 flex items-center justify-center w-5 h-5 rounded-full border border-amber-400/70 text-amber-200 hover:bg-amber-500/30 transition-colors cursor-pointer shadow-md"
           style={{ backgroundColor: 'rgba(38, 24, 6, 0.95)' }}
         >
           <X className="w-3 h-3" />

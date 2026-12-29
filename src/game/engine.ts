@@ -15,6 +15,14 @@ import {
 } from './dialogue';
 import { createEnvironment, EnvironmentSystem } from './environment';
 import {
+  detectGlbRole,
+  disposeGlbCache,
+  GLB_MANIFEST,
+  loadGlbModel,
+  normalizeGlbClone,
+} from './glbLoader';
+import { createGlbWorldProps, GlbWorldPropsSystem } from './glbWorldProps';
+import {
   COMPANION_DEFS,
   formatInr,
   getRelationshipTier,
@@ -123,6 +131,7 @@ export class SkylineEngine {
   private traffic!: TrafficSystem;
   private npcs!: NpcSystem;
   private animals!: AnimalSystem;
+  private glbProps: GlbWorldPropsSystem | null = null;
   private playerRig!: PlayerVehicleRig;
   private checkpointVisual!: CheckpointVisual;
   private sound = new SoundEngine();
@@ -417,6 +426,25 @@ export class SkylineEngine {
     this.playerRig.root.position.copy(this.carPos);
     this.scene.add(this.playerRig.root);
 
+    // Asynchronously load real .glb flying-car shell from GitHub CDN (graceful procedural fallback)
+    void (async () => {
+      let src = await loadGlbModel(GLB_MANIFEST.player);
+      let usedFile: string = GLB_MANIFEST.player;
+      if (!src) {
+        src = await loadGlbModel(GLB_MANIFEST.playerFallback);
+        usedFile = GLB_MANIFEST.playerFallback;
+      }
+      if (!src || this.disposed || !this.playerRig) return;
+      const { targetLengthM } = detectGlbRole(usedFile);
+      const { group: normalized } = normalizeGlbClone(src, {
+        targetLengthM,
+        yawOffsetRad: Math.PI,
+        castShadow: !this.isSoftwareGl,
+        receiveShadow: true,
+      });
+      this.playerRig.attachGlbShell(normalized);
+    })();
+
     // Lightweight 3D player avatar for Walking Exploration Mode inside temples & markets
     this.walkerMesh = new THREE.Group();
     const wSkin = new THREE.MeshStandardMaterial({ color: 0x9c6638, roughness: 0.7 });
@@ -495,6 +523,7 @@ export class SkylineEngine {
     };
     this.npcs = createNpcSystem(this.scene, this.city);
     this.animals = createAnimalSystem(this.scene, this.city);
+    this.glbProps = createGlbWorldProps(this.scene, this.isSoftwareGl);
     this.police.totalFines = this.save.finesOwed;
     this.applyRendererTuning();
     this.notifyMapMarkers();
@@ -862,6 +891,7 @@ export class SkylineEngine {
       this.carPos.y < 1.2;
 
     this.city.update(dt, this.elapsedTime, nightFactor, wetFactor, _focusPos);
+    this.glbProps?.update(dt, this.elapsedTime);
     this.checkpointVisual.update(this.elapsedTime);
     if (this.waypointBeacon) {
       this.waypointBeacon.visible = Boolean(this.save.activeWaypoint);
@@ -3940,6 +3970,8 @@ export class SkylineEngine {
     });
     this.playerRig?.dispose();
     this.traffic?.dispose();
+    this.glbProps?.dispose();
+    disposeGlbCache();
     this.npcs?.dispose();
     this.animals?.dispose();
     this.checkpointVisual?.dispose();
