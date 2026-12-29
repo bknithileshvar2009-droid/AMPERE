@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react';
+import { X, ZoomIn, ZoomOut } from 'lucide-react';
 import { ROAD_COORDS } from '../game/city';
 import { BlockedZone, MapMarker } from '../game/types';
 
@@ -11,6 +13,8 @@ interface MiniMapProps {
   waypointX?: number | null;
   waypointZ?: number | null;
   blockedZones?: BlockedZone[];
+  onDropWaypoint?: (worldX: number, worldZ: number) => void;
+  onClearWaypoint?: () => void;
   size?: number;
 }
 
@@ -24,11 +28,74 @@ export function MiniMap({
   waypointX = null,
   waypointZ = null,
   blockedZones = [],
+  onDropWaypoint,
+  onClearWaypoint,
   size = 132,
 }: MiniMapProps) {
+  const [zoomMode, setZoomMode] = useState<'street' | 'district'>('district');
+  const [pinFlash, setPinFlash] = useState<{ x: number; y: number } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressedRef = useRef(false);
+
   const half = size / 2;
-  const viewRadius = 420;
+  const viewRadius = zoomMode === 'street' ? 190 : 560;
   const scale = (half - 8) / viewRadius;
+
+  const clientToWorld = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    const mx = ((clientX - rect.left) / rect.width) * size;
+    const my = ((clientY - rect.top) / rect.height) * size;
+    const dx = mx - half;
+    const dy = my - half;
+    if (Math.hypot(dx, dy) > half - 2) return null;
+    return {
+      worldX: playerX + dx / scale,
+      worldZ: playerZ + dy / scale,
+      mx,
+      my,
+    };
+  };
+
+  const triggerDrop = (clientX: number, clientY: number) => {
+    if (!onDropWaypoint) return;
+    const pt = clientToWorld(clientX, clientY);
+    if (!pt) return;
+    onDropWaypoint(pt.worldX, pt.worldZ);
+    setPinFlash({ x: pt.mx, y: pt.my });
+    window.setTimeout(() => setPinFlash(null), 600);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.stopPropagation();
+    longPressedRef.current = false;
+    const { clientX, clientY } = e;
+    if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressedRef.current = true;
+      triggerDrop(clientX, clientY);
+    }, 450);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.stopPropagation();
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (!longPressedRef.current) {
+      triggerDrop(e.clientX, e.clientY);
+    }
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
 
   const toMap = (wx: number, wz: number) => {
     const dx = wx - playerX;
@@ -87,17 +154,34 @@ export function MiniMap({
 
   return (
     <div
-      className="relative rounded-full overflow-hidden border border-white/15 shrink-0"
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: 'rgba(8, 12, 20, 0.85)',
-      }}
-      aria-label="World mini-map"
+      className="pointer-events-auto relative shrink-0 select-none"
+      style={{ width: size, height: size }}
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <defs>
-          <clipPath id="minimap-clip">
+      <div
+        className="relative rounded-full overflow-hidden border border-white/20 cursor-crosshair"
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: 'rgba(8, 12, 20, 0.88)',
+        }}
+        title="Click or long-press anywhere to drop a GPS pin"
+        aria-label="World mini-map — click or long-press to set GPS waypoint"
+      >
+        <svg
+          ref={svgRef}
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onPointerLeave={cancelLongPress}
+          onPointerCancel={cancelLongPress}
+          onContextMenu={(e) => e.preventDefault()}
+          className="touch-none block"
+        >
+          <defs>
+            <clipPath id="minimap-clip">
             <circle cx={half} cy={half} r={half - 2} />
           </clipPath>
         </defs>
@@ -295,6 +379,18 @@ export function MiniMap({
           />
         )}
 
+        {pinFlash && (
+          <circle
+            cx={pinFlash.x}
+            cy={pinFlash.y}
+            r={9}
+            fill="none"
+            stroke="#facc15"
+            strokeWidth={1.8}
+            opacity={0.9}
+          />
+        )}
+
         <text
           x={half}
           y={11}
@@ -307,6 +403,44 @@ export function MiniMap({
           N
         </text>
       </svg>
+      </div>
+
+      {/* Direct Zoom Toggle Button (Close-up Street View <-> District-Wide Overview) */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setZoomMode((m) => (m === 'district' ? 'street' : 'district'));
+        }}
+        title={zoomMode === 'district' ? 'Switch to Close-up Street View' : 'Switch to District-Wide Overview'}
+        aria-label={zoomMode === 'district' ? 'Zoom in to street view' : 'Zoom out to district overview'}
+        className="absolute -bottom-1 -right-1 flex items-center gap-0.5 px-1.5 py-1 rounded-lg border border-sky-400/55 text-[9px] font-bold text-sky-100 hover:bg-sky-500/30 transition-colors cursor-pointer shadow-md"
+        style={{ backgroundColor: 'rgba(8, 18, 32, 0.94)' }}
+      >
+        {zoomMode === 'district' ? (
+          <ZoomIn className="w-3 h-3 text-sky-300" />
+        ) : (
+          <ZoomOut className="w-3 h-3 text-amber-300" />
+        )}
+        <span className="tabular-nums leading-none">{zoomMode === 'street' ? '190m' : '560m'}</span>
+      </button>
+
+      {/* Quick Clear Pin Button when a waypoint is active */}
+      {waypointX !== null && waypointZ !== null && onClearWaypoint && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClearWaypoint();
+          }}
+          title="Clear GPS Waypoint"
+          aria-label="Clear GPS waypoint pin"
+          className="absolute -top-1 -right-1 flex items-center justify-center w-5 h-5 rounded-full border border-amber-400/70 text-amber-200 hover:bg-amber-500/30 transition-colors cursor-pointer shadow-md"
+          style={{ backgroundColor: 'rgba(38, 24, 6, 0.95)' }}
+        >
+          <X className="w-3 h-3" />
+        </button>
+      )}
     </div>
   );
 }

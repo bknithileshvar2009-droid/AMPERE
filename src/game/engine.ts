@@ -931,14 +931,16 @@ export class SkylineEngine {
       }
     }
 
-    // Check active GPS waypoint arrival
+    // Check active GPS waypoint arrival (custom MiniMap pins persist until explicitly cleared)
     if (this.save.activeWaypoint && this.phase === 'playing') {
-      const wDist = Math.hypot(activeFocus.x - this.save.activeWaypoint.x, activeFocus.z - this.save.activeWaypoint.z);
-      if (wDist < 18) {
-        this.showBanner(`Arrived at ${this.save.activeWaypoint.label}`);
-        this.sound.playCheckpoint(false);
-        this.save.activeWaypoint = null;
-        persistSaveData(this.save);
+      if (this.save.activeWaypoint.category !== 'Custom Pin') {
+        const wDist = Math.hypot(activeFocus.x - this.save.activeWaypoint.x, activeFocus.z - this.save.activeWaypoint.z);
+        if (wDist < 18) {
+          this.showBanner(`Arrived at ${this.save.activeWaypoint.label}`);
+          this.sound.playCheckpoint(false);
+          this.save.activeWaypoint = null;
+          persistSaveData(this.save);
+        }
       }
     }
 
@@ -3098,6 +3100,21 @@ export class SkylineEngine {
     this.showBanner(`GPS Route Set: ${wp.label}`);
     persistSaveData(this.save);
     this.emitHud();
+  }
+
+  public dropCustomWaypoint(x: number, z: number): void {
+    const cx = Math.round(Math.max(-CITY_LIMIT, Math.min(CITY_LIMIT, x)));
+    const cz = Math.round(Math.max(-CITY_LIMIT, Math.min(CITY_LIMIT, z)));
+    const wp: GpsWaypoint = {
+      id: 'custom_minimap_pin',
+      label: `Custom Pin (${cx}, ${cz})`,
+      tamilLabel: 'தனிப்பயன் இடம்',
+      x: cx,
+      z: cz,
+      category: 'Custom Pin',
+    };
+    this.setGpsWaypoint(wp);
+    this.sound.playMessagePing();
   }
 
   public clearGpsWaypoint(): void {

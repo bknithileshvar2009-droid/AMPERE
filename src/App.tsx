@@ -32,6 +32,7 @@ import {
 import { GaragePanel } from './components/GaragePanel';
 import { MiniMap } from './components/MiniMap';
 import { PauseModal } from './components/PauseModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SmartphoneModal } from './components/SmartphoneModal';
 import { SpeedCluster } from './components/SpeedCluster';
 import { TouchControls } from './components/TouchControls';
@@ -244,6 +245,8 @@ export default function App() {
                 <Wrench className="w-4 h-4 text-sky-300" />
                 <span>Garage</span>
               </button>
+
+              <PWAInstallButton variant="title" />
             </div>
 
             <p className="text-xs text-slate-300/85 tracking-wide">
@@ -271,6 +274,8 @@ export default function App() {
                     waypointX={hud.activeWaypoint?.x ?? null}
                     waypointZ={hud.activeWaypoint?.z ?? null}
                     blockedZones={hud.blockedZones}
+                    onDropWaypoint={(x, z) => engineRef.current?.dropCustomWaypoint(x, z)}
+                    onClearWaypoint={() => engineRef.current?.clearGpsWaypoint()}
                     size={hud.showTouchControls ? 104 : 130}
                   />
                   <div
@@ -605,6 +610,7 @@ export default function App() {
                 >
                   {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                 </button>
+                <PWAInstallButton variant="hud" />
                 <button
                   type="button"
                   title="Pause (Esc)"
